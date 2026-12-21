@@ -1,22 +1,17 @@
 ﻿import { Injectable } from '@nestjs/common';
 import { SwapOfferEntity } from './entities/swap-offer.entity';
-import { RentalBookingEntity } from './entities/rental-booking.entity';
+import { RentalService } from './services/rental.service';
+import { SwapMatchmakerService } from './services/swap-matchmaker.service';
 
 @Injectable()
 export class TransactionsService {
-  // General service for shared/auxiliary transaction operations
+  constructor(
+    private readonly rentalService: RentalService,
+    private readonly swapMatchmakerService: SwapMatchmakerService,
+  ) {}
 
-  async calculateSwapMatch(offeredId: string, targetId: string) {
-    return {
-      compatibilityScore: 96,
-      factors: {
-        sizeMatch: true,
-        categoryComplement: true,
-        estimatedValueDeltaBDT: 50,
-      },
-      aiExplanation: 'Both garments are Medium outerwear in Like New condition with equal credit valuations.',
-      recommendedStatus: 'HIGH_MATCH',
-    };
+  async calculateSwapMatch(itemA: any, itemB: any) {
+    return this.swapMatchmakerService.calculateCompatibility(itemA, itemB);
   }
 
   async createSwapOffer(data: Partial<SwapOfferEntity>) {
@@ -24,16 +19,11 @@ export class TransactionsService {
       message: 'Swap offer created and items temporarily reserved in escrow',
       offerId: 'swp_' + Date.now(),
       status: 'ESCROW_LOCKED',
+      data,
     };
   }
 
   async checkRentalAvailability(listingId: string, startDate: string, endDate: string) {
-    return {
-      listingId,
-      available: true,
-      depositRequired: 500,
-      estimatedRentalFee: 750,
-      lateFeePerDay: 100,
-    };
+    return this.rentalService.checkAvailability(listingId, startDate, endDate);
   }
 }

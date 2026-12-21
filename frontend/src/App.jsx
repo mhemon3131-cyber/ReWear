@@ -32,13 +32,19 @@ import {
   Bell,
   Lock,
   Receipt,
-  CreditCard
+  CreditCard,
+  Truck,
+  ShieldAlert
 } from 'lucide-react';
 
 import SellerStudioModal from './components/SellerStudioModal';
 import CheckoutModal from './components/CheckoutModal';
 import SmartSwapStudioModal from './components/SmartSwapStudioModal';
 import OrderHistoryModal from './components/OrderHistoryModal';
+import RentalBookingModal from './components/RentalBookingModal';
+import TrackingModal from './components/TrackingModal';
+import DisputeCenterModal from './components/DisputeCenterModal';
+import { cancelOrder as apiCancelOrder } from './services/transactionService';
 // Member 2: Advanced Multi-Filter Search
 import MarketplaceFilterPanel from './components/MarketplaceFilterPanel';
 import { useMarketplaceSearch } from './hooks/useMarketplaceSearch';
@@ -77,6 +83,12 @@ export default function App() {
   const [isSwapStudioOpen, setIsSwapStudioOpen] = useState(false);
   const [swapTargetItem, setSwapTargetItem] = useState(null);
   const [isOrderHistoryOpen, setIsOrderHistoryOpen] = useState(false);
+  const [isRentalOpen, setIsRentalOpen] = useState(false);
+  const [rentalItem, setRentalItem] = useState(null);
+  const [isTrackingOpen, setIsTrackingOpen] = useState(false);
+  const [trackingDraft, setTrackingDraft] = useState(null);
+  const [isDisputeOpen, setIsDisputeOpen] = useState(false);
+  const [disputeDraft, setDisputeDraft] = useState(null);
 
   // Persistent Orders List
   const [ordersList, setOrdersList] = useState([
@@ -312,26 +324,47 @@ export default function App() {
     setIsSwapStudioOpen(true);
   };
 
+  // Launch Rental Booking Modal
+  const handleOpenRental = (item) => {
+    setRentalItem(item || listings[0]);
+    setIsRentalOpen(true);
+  };
+
+  // Launch Tracking Modal (optionally pre-filled)
+  const handleOpenTracking = (draft = null) => {
+    setTrackingDraft(draft);
+    setIsTrackingOpen(true);
+  };
+
+  // Launch Dispute Resolution Modal (optionally pre-filled)
+  const handleOpenDispute = (draft = null) => {
+    setDisputeDraft(draft);
+    setIsDisputeOpen(true);
+  };
+
   // Callback when an order is completed
   const handleOrderSuccess = (newOrder) => {
     setOrdersList(prev => [newOrder, ...prev]);
   };
 
-  // Callback to cancel an order
-  const handleCancelOrder = (orderId) => {
+  // Callback to cancel an order (updates backend when available + local UI state)
+  const handleCancelOrder = async (orderId) => {
+    try {
+      await apiCancelOrder(orderId);
+    } catch {
+      // Backend rejected cancellation (e.g. outside window)
+    }
     setOrdersList(prev =>
-      prev.map(ord => {
-        if (ord.id === orderId) {
-          return {
-            ...ord,
-            orderStatus: 'CANCELLED',
-            paymentStatus: 'REFUNDED'
-          };
-        }
-        return ord;
-      })
+      prev.map(ord =>
+        ord.id === orderId
+          ? {
+              ...ord,
+              orderStatus: 'CANCELLED',
+              paymentStatus: ord.paymentStatus === 'PAID' ? 'REFUNDED' : 'PENDING',
+            }
+          : ord,
+      ),
     );
-    alert(`Order ${orderId} has been cancelled and refunded.`);
   };
 
   return (
@@ -443,6 +476,36 @@ export default function App() {
                   {ordersList.length}
                 </span>
               )}
+            </button>
+
+            {/* Rental Bookings */}
+            <button
+              onClick={() => handleOpenRental(listings[0])}
+              className="p-2.5 rounded-xl border border-[#E9C7B7] bg-white hover:bg-[#E9C7B7]/30 text-[#542747] transition-colors flex items-center gap-1.5"
+              title="Manage Occasion Rentals & Security Deposits"
+            >
+              <Calendar className="w-4 h-4 text-[#A94F2C]" />
+              <span className="text-xs font-bold hidden xl:inline">Rentals</span>
+            </button>
+
+            {/* Courier & Return Tracking */}
+            <button
+              onClick={() => handleOpenTracking(null)}
+              className="p-2.5 rounded-xl border border-[#E9C7B7] bg-white hover:bg-[#E9C7B7]/30 text-[#542747] transition-colors flex items-center gap-1.5"
+              title="Track Deliveries, Pickups & Rental Returns"
+            >
+              <Truck className="w-4 h-4 text-[#A94F2C]" />
+              <span className="text-xs font-bold hidden xl:inline">Track</span>
+            </button>
+
+            {/* Transaction Protection & Disputes */}
+            <button
+              onClick={() => handleOpenDispute(null)}
+              className="p-2.5 rounded-xl border border-[#E9C7B7] bg-white hover:bg-[#E9C7B7]/30 text-[#542747] transition-colors flex items-center gap-1.5"
+              title="Open Transaction Protection & Dispute Center"
+            >
+              <ShieldAlert className="w-4 h-4 text-[#A94F2C]" />
+              <span className="text-xs font-bold hidden xl:inline">Protect</span>
             </button>
 
             {/* Wishlist Pill */}
@@ -1033,6 +1096,18 @@ export default function App() {
                       <RefreshCw className="w-3 h-3 text-[#A94F2C]" />
                       <span>AI SmartSwap</span>
                     </button>
+
+                    {(item.rentPrice || item.modes?.includes('rent')) && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenRental(item)}
+                        className="col-span-2 py-1.5 px-2 bg-[#38302F] hover:bg-[#542747] text-white rounded-lg font-bold text-[11px] transition-colors flex items-center justify-center gap-1"
+                        title="Check rental calendar availability & deposit"
+                      >
+                        <Calendar className="w-3 h-3 text-[#E58B51]" />
+                        <span>Rent Dates ({item.rentPrice || 'Check Rate'})</span>
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -1193,6 +1268,23 @@ export default function App() {
         item={checkoutItem}
         currentUser={currentUser}
         onOrderSuccess={handleOrderSuccess}
+        onOrderCancelled={(orderId) =>
+          setOrdersList(prev =>
+            prev.map(ord =>
+              ord.id === orderId
+                ? {
+                    ...ord,
+                    orderStatus: 'CANCELLED',
+                    paymentStatus: ord.paymentStatus === 'PAID' ? 'REFUNDED' : 'PENDING',
+                  }
+                : ord,
+            ),
+          )
+        }
+        onTrackOrder={(draft) => {
+          setIsCheckoutOpen(false);
+          handleOpenTracking(draft);
+        }}
       />
 
       {/* 9. AI SMARTSWAP STUDIO & ESCROW MODAL */}
@@ -1201,6 +1293,10 @@ export default function App() {
         onClose={() => setIsSwapStudioOpen(false)}
         targetItem={swapTargetItem}
         currentUser={currentUser}
+        onArrangeDelivery={(draft) => {
+          setIsSwapStudioOpen(false);
+          handleOpenTracking(draft);
+        }}
       />
 
       {/* 10. ORDER HISTORY & STRIPE RECEIPTS MODAL */}
@@ -1209,6 +1305,59 @@ export default function App() {
         onClose={() => setIsOrderHistoryOpen(false)}
         orders={ordersList}
         onCancelOrder={handleCancelOrder}
+        onTrackOrder={(order) => {
+          setIsOrderHistoryOpen(false);
+          handleOpenTracking({
+            referenceType: 'ORDER',
+            referenceId: order.orderNumber,
+            itemTitle: order.itemTitle,
+            recipientName: order.deliveryAddress?.fullName,
+            recipientLocation: `${order.deliveryAddress?.campus || ''}, ${order.deliveryAddress?.hallOrBuilding || ''}`.trim(),
+          });
+        }}
+        onDisputeOrder={(order) => {
+          setIsOrderHistoryOpen(false);
+          handleOpenDispute({
+            referenceType: 'ORDER',
+            referenceId: order.orderNumber,
+            itemTitle: order.itemTitle,
+            transactionAmountBDT: order.totalAmount,
+            againstPartyName: 'Seller',
+            category: 'CONDITION_MISMATCH',
+          });
+        }}
+      />
+
+      {/* 10b. RENTAL BOOKING & DEPOSIT MANAGEMENT MODAL */}
+      <RentalBookingModal
+        isOpen={isRentalOpen}
+        onClose={() => setIsRentalOpen(false)}
+        item={rentalItem}
+        currentUser={currentUser}
+        onScheduleReturn={(draft) => {
+          setIsRentalOpen(false);
+          handleOpenTracking(draft);
+        }}
+        onReportDispute={(draft) => {
+          setIsRentalOpen(false);
+          handleOpenDispute(draft);
+        }}
+      />
+
+      {/* 10c. DELIVERY, PICKUP & RETURN TRACKING MODAL */}
+      <TrackingModal
+        isOpen={isTrackingOpen}
+        onClose={() => setIsTrackingOpen(false)}
+        initialDraft={trackingDraft}
+        currentUser={currentUser}
+      />
+
+      {/* 10d. TRANSACTION PROTECTION & DISPUTE RESOLUTION MODAL */}
+      <DisputeCenterModal
+        isOpen={isDisputeOpen}
+        onClose={() => setIsDisputeOpen(false)}
+        initialDraft={disputeDraft}
+        currentUser={currentUser}
       />
 
       {/* 11. SELLER STUDIO & AI COPILOT / INVENTORY MODAL */}
