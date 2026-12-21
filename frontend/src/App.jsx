@@ -1,5 +1,5 @@
 import Member4Hub from './components/Member4Hub';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ShoppingBag,
   RefreshCw,
@@ -51,8 +51,29 @@ import { useMarketplaceSearch } from './hooks/useMarketplaceSearch';
 // Member 2: Outfit Builder & Digital Lookbook
 import OutfitBuilderModal from './components/OutfitBuilderModal';
 
+// Backend base URL (same default as the other services)
+const API_ROOT = import.meta.env.VITE_API_URL || 'http://localhost:5001/api/v1';
+
+// Asks the backend for a signed access token. Returns '' if the backend is unreachable or rejects the login.
+async function requestAccessToken(email, password) {
+  try {
+    const res = await fetch(`${API_ROOT}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    if (!res.ok) return '';
+    const data = await res.json();
+    return data.accessToken || '';
+  } catch {
+    return '';
+  }
+}
+
 export default function App() {
-  const [isMember4Open, setIsMember4Open] = useState(false);
+  // Member 4: Circular Living Hub (which tab to open, and which seller's trust profile)
+  const [member4View, setMember4View] = useState(null); // null = closed, else { tab, sellerId }
+  const [authToken, setAuthToken] = useState('');
   // Member 2: Outfit Builder modal (seed = garment card that opened it, if any)
   const [outfitBuilder, setOutfitBuilder] = useState({ open: false, seed: null });
   // Navigation / Filter State
@@ -73,6 +94,19 @@ export default function App() {
   });
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+
+  // Get a signed token for the user who is signed in by default, so signed-in features work straight away.
+  useEffect(() => {
+    if (currentUser?.email && !authToken) {
+      requestAccessToken(currentUser.email, 'demo1234').then(setAuthToken);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleSignOut = () => {
+    setCurrentUser(null);
+    setAuthToken('');
+  };
 
   // Seller Studio & AI Copilot State
   const [isSellerStudioOpen, setIsSellerStudioOpen] = useState(false);
@@ -287,8 +321,10 @@ export default function App() {
   };
 
   // Handle Mock Login
-  const handleAuthSubmit = (e) => {
+  const handleAuthSubmit = async (e) => {
     e.preventDefault();
+    const email = loginEmail || "mhemon3131@gmail.com";
+    setAuthToken(await requestAccessToken(email, loginPassword || 'demo1234'));
     setCurrentUser({
       name: loginEmail ? loginEmail.split('@')[0] : "Mehedi Hasan",
       email: loginEmail || "mhemon3131@gmail.com",
@@ -299,7 +335,8 @@ export default function App() {
     setIsAuthOpen(false);
   };
 
-  const handleDemoLogin = (roleType, email) => {
+  const handleDemoLogin = async (roleType, email) => {
+    setAuthToken(await requestAccessToken(email, 'demo1234'));
     setUserRole(roleType);
     setLoginEmail(email);
     setCurrentUser({
@@ -373,12 +410,21 @@ export default function App() {
       
       {/* Member 4 only: Circular Living Hub */}
       <div className="fixed bottom-5 right-5 z-[60]">
-        <button type="button" onClick={() => setIsMember4Open(true)}
+        <button type="button" onClick={() => setMember4View({ tab: 'coach', sellerId: '' })}
           className="rounded-full bg-[#542747] px-5 py-3 font-bold text-white shadow-xl hover:bg-[#A94F2C]">
           🌿 Circular Living Hub
         </button>
       </div>
-      {isMember4Open && <Member4Hub onClose={() => setIsMember4Open(false)} />}
+      {member4View && (
+        <Member4Hub
+          onClose={() => setMember4View(null)}
+          authToken={authToken}
+          userName={currentUser?.name || ''}
+          initialTab={member4View.tab}
+          initialSellerId={member4View.sellerId}
+          onRequestLogin={() => { setMember4View(null); setAuthMode('login'); setIsAuthOpen(true); }}
+        />
+      )}
 
       {/* Member 2: Outfit Builder & Lookbook launcher */}
       <div className="fixed bottom-5 left-5 z-[60]">
@@ -546,7 +592,7 @@ export default function App() {
                   <div className="text-[10px] text-[#A94F2C] font-semibold">Campus Member</div>
                 </div>
                 <button
-                  onClick={() => setCurrentUser(null)}
+                  onClick={handleSignOut}
                   title="Sign Out"
                   className="p-2 rounded-full bg-[#542747] text-[#FFF5EB] hover:bg-[#A94F2C] transition-colors"
                 >
@@ -1033,6 +1079,16 @@ export default function App() {
                   </h3>
                   <p className="text-[11px] text-[#38302F]/70 mt-1">
                     Seller: <span className="font-semibold text-[#542747]">{item.seller}</span>
+                    {item.sellerId && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setMember4View({ tab: 'reviews', sellerId: item.sellerId }); }}
+                        className="ml-2 inline-flex items-center gap-0.5 rounded-full bg-[#E9C7B7]/50 px-2 py-0.5 text-[10px] font-bold text-[#542747] hover:bg-[#E58B51] hover:text-white"
+                        title="See this seller's verified reviews"
+                      >
+                        ★ Trust
+                      </button>
+                    )}
                   </p>
                 </div>
 
