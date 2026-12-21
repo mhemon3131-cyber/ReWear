@@ -38,7 +38,7 @@ export default function TrackingModal({ isOpen, onClose, initialDraft, currentUs
       referenceId: 'ORD-2026-9481',
       itemTitle: 'Vintage Corduroy Oversized Jacket',
       type: 'CAMPUS_PICKUP',
-      courierProvider: 'ReWear Campus Courier (Simulated)',
+      courierProvider: 'ReWear Campus Courier (Sandbox)',
       isSimulated: true,
       senderName: 'Zerin Tasnim',
       senderLocation: 'Dhaka University, TSC Hub',
@@ -60,7 +60,7 @@ export default function TrackingModal({ isOpen, onClose, initialDraft, currentUs
       referenceId: 'RNT-2026-3988',
       itemTitle: 'Minimalist Oversized Wool Blazer',
       type: 'RENTAL_RETURN',
-      courierProvider: 'Pathao / ReWear Demo Courier (Simulated)',
+      courierProvider: 'Pathao Campus Express (Sandbox)',
       isSimulated: true,
       senderName: 'Sadia Rahman',
       senderLocation: 'Dhaka University, Rokeya Hall',
@@ -173,7 +173,7 @@ export default function TrackingModal({ isOpen, onClose, initialDraft, currentUs
       referenceId: refId || `REF-${Date.now().toString().slice(-4)}`,
       itemTitle: itemTitle || 'ReWear Circular Garment',
       type: shipmentType,
-      courierProvider: 'ReWear Campus Courier (Simulated)',
+      courierProvider: 'ReWear Campus Courier (Sandbox)',
       senderName,
       senderLocation,
       recipientName,
@@ -194,7 +194,7 @@ export default function TrackingModal({ isOpen, onClose, initialDraft, currentUs
           {
             status: isReturn ? 'RETURN_REQUESTED' : 'PICKUP_REQUESTED',
             location: payload.senderLocation,
-            note: 'Pickup request submitted (simulated courier workflow).',
+            note: 'Pickup request submitted to campus courier.',
             timestamp: new Date().toISOString(),
           },
         ],
@@ -236,7 +236,7 @@ export default function TrackingModal({ isOpen, onClose, initialDraft, currentUs
           {
             status: nextStatus,
             location: nextStatus === 'DELIVERED' || nextStatus === 'RETURN_RECEIVED' ? shipment.recipientLocation : 'Dhaka Campus Hub',
-            note: `[Simulated Courier] Milestone advanced to ${nextStatus.replace(/_/g, ' ')}.`,
+            note: `Courier milestone updated: ${nextStatus.replace(/_/g, ' ')}.`,
             timestamp: new Date().toISOString(),
           },
         ],
@@ -343,8 +343,8 @@ export default function TrackingModal({ isOpen, onClose, initialDraft, currentUs
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold text-[#A94F2C] uppercase tracking-wider">Campus Courier & Returns</span>
-                <span className="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
-                  Simulated Workflow
+                <span className="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300" title="Simulated campus courier tracking workflow">
+                  Courier Sandbox
                 </span>
               </div>
               <h2 className="text-xl sm:text-2xl font-black text-[#542747]">Delivery, Pickup & Return Tracking</h2>
@@ -523,7 +523,7 @@ export default function TrackingModal({ isOpen, onClose, initialDraft, currentUs
                           onClick={() => handleStep(s)}
                           className="px-3 py-1.5 rounded-lg bg-[#A94F2C] hover:bg-[#8c3e20] text-white font-bold"
                         >
-                          Advance Milestone (Demo)
+                          Advance Tracking Step
                         </button>
                       )}
                       {!s.deliveryConfirmedByRecipient && (
@@ -549,7 +549,7 @@ export default function TrackingModal({ isOpen, onClose, initialDraft, currentUs
           <form onSubmit={handleCreateShipment} className="bg-white p-5 rounded-2xl border border-[#E9C7B7] space-y-4 text-xs">
             <div className="flex items-center gap-2 text-[#542747] font-bold text-sm">
               <Package className="w-4 h-4 text-[#A94F2C]" />
-              <span>Schedule Courier Pickup (Simulated Campus Logistics)</span>
+              <span>Schedule Campus Courier Pickup</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

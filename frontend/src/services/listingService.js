@@ -464,50 +464,25 @@ export async function fetchSellerAnalytics(sellerId, localListings = []) {
 }
 
 export async function createBackendListing(listingData) {
-  try {
-    const res = await fetch(API_BASE, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(listingData),
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-    const errBody = await res.json().catch(() => ({}));
-    if (res.status >= 400 && res.status < 500) {
-      throw new Error(
-        Array.isArray(errBody?.message) ? errBody.message.join(', ') : errBody?.message || 'Failed to save listing.'
-      );
-    }
-  } catch (err) {
-    if (err.message && !err.message.toLowerCase().includes('fetch')) {
-      throw err;
-    }
-    console.warn('Backend API offline, persisting listing locally:', err.message);
-  }
-  return {
-    id: 'list_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
-    ...listingData,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    analytics: { views: 1, wishlistSaves: 0, inquiries: 0, swapOffers: 0, shares: 0 },
-  };
+  const res = await fetch(API_BASE, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(listingData),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(Array.isArray(data?.message) ? data.message.join(', ') : data?.message || `Failed to save listing (${res.status}).`);
+  return data;
 }
 
 export async function updateBackendListingStatus(id, newStatus, reason) {
-  try {
-    const res = await fetch(`${API_BASE}/${id}/status`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: newStatus, reason }),
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch (err) {
-    console.warn('Backend API offline, updating status locally:', err.message);
-  }
-  return { success: true, newStatus };
+  const res = await fetch(`${API_BASE}/${encodeURIComponent(id)}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: newStatus, reason }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(Array.isArray(data?.message) ? data.message.join(', ') : data?.message || `Failed to update listing (${res.status}).`);
+  return data;
 }
 
 // The two calls below report failures instead of pretending they worked: wishlist alerts are
@@ -523,7 +498,6 @@ async function changeListing(method, id, body) {
   } catch {
     throw new Error('The ReWear server could not be reached. Nothing was changed.');
   }
-  if (res.status === 404) return null; // exists only in this browser
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.message ? String(data.message) : `Request failed (${res.status})`);
   return data;

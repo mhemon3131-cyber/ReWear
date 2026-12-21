@@ -63,7 +63,7 @@ cp .env.example .env      # Windows PowerShell: Copy-Item .env.example .env
 npm run db:migrate
 npm run start:dev
 ```
-The shared migration creates the core schema and applies the transaction, discovery, and Member 4 schemas. Core services persist users, listings, orders, payments, swaps, rentals, shipments, and disputes in the `rewear_state` PostgreSQL table as namespace-scoped JSONB records; users and listings are also mirrored to relational tables. Member 2 lookbooks, wishlists, and feed data use their own PostgreSQL tables when `M2_LOOKBOOK_STORAGE=postgres`.
+The shared migration creates the core schema and applies the transaction, discovery, and Member 4 schemas. Core services persist users, listings, orders, payments, swaps, rentals, shipments, and disputes in the `rewear_state` PostgreSQL table as namespace-scoped JSONB records; users and listings are also mirrored to relational tables. Member 2 lookbooks, wishlists, and feed data use their own PostgreSQL tables when `M2_LOOKBOOK_STORAGE=postgres`. Registration and login use stored scrypt password hashes. For local demos only, `REWEAR_DEMO_ACCOUNTS=true` creates the two visible quick-access accounts with password `demo1234`; disable it on shared deployments.
 
 Backend API will be accessible at [http://localhost:5001/api/v1](http://localhost:5001/api/v1).
 

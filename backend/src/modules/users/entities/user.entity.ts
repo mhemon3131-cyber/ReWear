@@ -6,5 +6,6 @@
   isStudentVerified: boolean;
   swapCreditBalance: number;
   reputationScore: number;
+  role?: 'student' | 'seller';
   createdAt: Date;
 }

@@ -19,7 +19,7 @@ export class UsersService {
   ];
 
   async getProfile(email: string): Promise<UserEntity | null> {
-    const users = this.state ? await this.state.load('users', this.users) : this.users;
+    const users = this.state ? await this.state.listUsers() : this.users;
     return users.find((user) => user.email.toLowerCase() === email.toLowerCase()) || null;
   }
 }

@@ -1,5 +1,5 @@
 import Member4Hub from './components/Member4Hub';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ShoppingBag,
   RefreshCw,
@@ -62,30 +62,36 @@ import { useWishlist } from './hooks/useWishlist';
 import { useDiscoveryFeed } from './hooks/useDiscoveryFeed';
 import { adaptBackendListing, withLiveValues } from './discovery/listingIdMap';
 import { deleteBackendListing, updateBackendListingPrices } from './services/listingService';
+import { setDiscoveryAccessToken } from './services/discoveryService';
 
 // Backend base URL (same default as the other services)
 const API_ROOT = import.meta.env.VITE_API_URL || 'http://localhost:5001/api/v1';
 
-// Asks the backend for a signed access token. Returns '' if the backend is unreachable or rejects the login.
-async function requestAccessToken(email, password) {
+async function requestAuth(path, payload) {
+  const res = await fetch(`${API_ROOT}/auth/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || 'Could not sign in. Check your email and password.');
+  if (!data.accessToken) throw new Error('The server did not return a session token. Please try again.');
+  return data;
+}
+
+function readStoredSession() {
   try {
-    const res = await fetch(`${API_ROOT}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    });
-    if (!res.ok) return '';
-    const data = await res.json();
-    return data.accessToken || '';
+    return JSON.parse(sessionStorage.getItem('rewear.session') || 'null');
   } catch {
-    return '';
+    return null;
   }
 }
 
 export default function App() {
   // Member 4: Circular Living Hub (which tab to open, and which seller's trust profile)
   const [member4View, setMember4View] = useState(null); // null = closed, else { tab, sellerId }
-  const [authToken, setAuthToken] = useState('');
+  const [initialSession] = useState(readStoredSession);
+  const [authToken, setAuthToken] = useState(initialSession?.accessToken || '');
   // Member 2: Outfit Builder modal (seed = garment card that opened it, if any)
   const [outfitBuilder, setOutfitBuilder] = useState({ open: false, seed: null });
   // Navigation / Filter State
@@ -98,18 +104,22 @@ export default function App() {
   const [catalogVersion, setCatalogVersion] = useState(0);
   
   // Auth Modal State — start signed out and show Login screen first
-  const [isAuthOpen, setIsAuthOpen] = useState(true);
+  const [isAuthOpen, setIsAuthOpen] = useState(!initialSession?.accessToken);
   const [authMode, setAuthMode] = useState('login'); // 'login' or 'signup'
   const [userRole, setUserRole] = useState('student'); // 'student', 'seller', 'swap_enthusiast'
-  const [currentUser, setCurrentUser] = useState(null);
+  const [currentUser, setCurrentUser] = useState(initialSession?.user || null);
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+
+  useEffect(() => { setDiscoveryAccessToken(authToken); }, [authToken]);
 
   const handleSignOut = () => {
     setCurrentUser(null);
     setAuthToken('');
     setLoginEmail('');
     setLoginPassword('');
+    sessionStorage.removeItem('rewear.session');
     setIsAuthOpen(true);
   };
 
@@ -149,7 +159,7 @@ export default function App() {
       totalAmount: 1800,
       deliveryAddress: {
         fullName: 'Mehedi Hasan',
-        phone: '01711223344',
+        phone: '01700-000102',
         campus: 'BRAC University',
         hallOrBuilding: 'Building 2, Level 5',
       },
@@ -432,31 +442,37 @@ export default function App() {
     e.preventDefault();
     const email = loginEmail.trim();
     if (!email) return;
-    setAuthToken(await requestAccessToken(email, loginPassword));
     const displayName = email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-    setCurrentUser({
-      name: displayName,
-      email,
-      role: userRole,
-      swapCredits: authMode === 'signup' ? 50 : 120,
-      universityBadge: email.includes('.edu') || email.includes('.ac.bd') ? 'Verified Student (.edu)' : 'ReWear Member',
-    });
-    setLoginPassword('');
-    setIsAuthOpen(false);
+    setAuthError('');
+    try {
+      const path = authMode === 'signup' ? 'register' : 'login';
+      const data = await requestAuth(path, { email, password: loginPassword, name: displayName, role: userRole });
+      const user = { ...data.user, universityBadge: data.user.isStudentVerified ? 'Verified Student (.edu)' : 'ReWear Member' };
+      setAuthToken(data.accessToken);
+      setCurrentUser(user);
+      sessionStorage.setItem('rewear.session', JSON.stringify({ accessToken: data.accessToken, user }));
+      setLoginPassword('');
+      setIsAuthOpen(false);
+    } catch (error) {
+      setAuthError(error.message || 'Could not sign in. Please try again.');
+    }
   };
 
-  const handleDemoLogin = async (roleType, email) => {
-    setAuthToken(await requestAccessToken(email, 'demo1234'));
-    setUserRole(roleType);
-    setLoginEmail(email);
-    setCurrentUser({
-      name: roleType === 'student' ? 'Mehedi Hasan' : 'Zerin Tasnim',
-      email: email,
-      role: roleType,
-      swapCredits: 150,
-      universityBadge: 'Verified Student ID',
-    });
-    setIsAuthOpen(false);
+  const handleQuickLogin = async (roleType, email) => {
+    setAuthError('');
+    try {
+      const data = await requestAuth('login', { email, password: 'demo1234' });
+      const user = { ...data.user, role: roleType, universityBadge: data.user.isStudentVerified ? 'Verified Student (.edu)' : 'ReWear Member' };
+      setAuthToken(data.accessToken);
+      setUserRole(roleType);
+      setLoginEmail(email);
+      setCurrentUser(user);
+      sessionStorage.setItem('rewear.session', JSON.stringify({ accessToken: data.accessToken, user }));
+      setLoginPassword('');
+      setIsAuthOpen(false);
+    } catch (error) {
+      setAuthError(error.message || 'Could not sign in. Please try again.');
+    }
   };
 
   // Launch Checkout Modal
@@ -1046,7 +1062,7 @@ export default function App() {
                   </div>
                 </div>
                 <div className="bg-white p-4 rounded-xl border border-[#E9C7B7] shadow-sm">
-                  <div className="text-xs font-bold text-[#542747] mb-2">Simulated Copilot Output:</div>
+                  <div className="text-xs font-bold text-[#542747] mb-2">Sample Copilot Output:</div>
                   <div className="bg-[#FFF5EB] p-3 rounded-lg text-xs space-y-1 font-mono text-[#38302F]">
                     <div><strong>Title:</strong> Vintage Oversized Corduroy Jacket</div>
                     <div><strong>Category:</strong> Outerwear &gt; Jackets</div>
@@ -1678,30 +1694,30 @@ export default function App() {
                 {authMode === 'login' ? 'Welcome Back to ReWear' : 'Join the Circular Movement'}
               </h3>
               <p className="text-xs text-[#38302F]/70 mt-1">
-                Enter your university credentials or test using quick demo accounts.
+                Sign in with your university email to buy, swap, rent, and manage your wardrobe.
               </p>
             </div>
 
-            {/* Quick Demo Login Pre-fills */}
+            {/* Quick Access Accounts */}
             <div className="mb-5 bg-white p-3.5 rounded-2xl border border-[#E9C7B7] space-y-2">
               <div className="text-[11px] font-bold text-[#A94F2C] uppercase tracking-wider flex items-center gap-1">
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>Quick Demo Accounts:</span>
+                <span>Quick Access Accounts:</span>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => handleDemoLogin('student', 'mhemon3131@gmail.com')}
-                  className="py-1.5 px-2 bg-[#FFF5EB] hover:bg-[#E9C7B7]/50 border border-[#E9C7B7] rounded-lg text-xs font-bold text-[#542747] text-left transition-colors"
+                  onClick={() => handleQuickLogin('student', 'buyer@bracu.ac.bd')}
+                  className="py-2 px-2.5 bg-[#FFF5EB] hover:bg-[#E9C7B7]/50 border border-[#E9C7B7] rounded-lg text-xs font-bold text-[#542747] text-left transition-colors"
                 >
-                  👤 Student Buyer & Swapper
+                  Student Buyer & Swapper
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleDemoLogin('seller', 'seller.wardrobe@du.ac.bd')}
-                  className="py-1.5 px-2 bg-[#FFF5EB] hover:bg-[#E9C7B7]/50 border border-[#E9C7B7] rounded-lg text-xs font-bold text-[#A94F2C] text-left transition-colors"
+                  onClick={() => handleQuickLogin('seller', 'seller.wardrobe@du.ac.bd')}
+                  className="py-2 px-2.5 bg-[#FFF5EB] hover:bg-[#E9C7B7]/50 border border-[#E9C7B7] rounded-lg text-xs font-bold text-[#A94F2C] text-left transition-colors"
                 >
-                  🛍️ Campus Fashion Curator
+                  Campus Fashion Curator
                 </button>
               </div>
             </div>
@@ -1730,6 +1746,11 @@ export default function App() {
 
             {/* Main Form */}
             <form onSubmit={handleAuthSubmit} className="space-y-4">
+              {authError && (
+                <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-700">
+                  {authError}
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-bold text-[#542747] mb-1">
                   University Email Address

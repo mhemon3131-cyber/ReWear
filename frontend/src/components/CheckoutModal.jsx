@@ -31,9 +31,9 @@ export default function CheckoutModal({ isOpen, onClose, item, currentUser, onOr
 
   // Delivery Form
   const [fullName, setFullName] = useState(currentUser?.name || '');
-  const [phone, setPhone] = useState('01711223344');
-  const [campus, setCampus] = useState('BRAC University (Kha-224, Merul Badda)');
-  const [hallOrBuilding, setHallOrBuilding] = useState('Building 2, Level 5 Cafeteria');
+  const [phone, setPhone] = useState('');
+  const [campus, setCampus] = useState('');
+  const [hallOrBuilding, setHallOrBuilding] = useState('');
   const [deliveryOption, setDeliveryOption] = useState('CAMPUS_PICKUP'); // 'CAMPUS_PICKUP' or 'STANDARD_DELIVERY'
 
   // Payment Form
@@ -92,7 +92,7 @@ export default function CheckoutModal({ isOpen, onClose, item, currentUser, onOr
     if (paymentMethod === 'STRIPE_CARD') {
       const cleanCard = cardNumber.replace(/\s+/g, '');
       if (cleanCard.length < 16) {
-        setErrorMessage('Please enter a valid 16-digit card number or click "Use Stripe Test Card".');
+        setErrorMessage('Please enter a valid 16-digit card number or click "Fill Sandbox Card (4242)".');
         return;
       }
       if (!cardExp || !cardCvc) {
@@ -240,6 +240,7 @@ export default function CheckoutModal({ isOpen, onClose, item, currentUser, onOr
                   <label className="block text-xs font-semibold text-[#542747] mb-1">Student Full Name</label>
                   <input
                     type="text"
+                    placeholder="e.g. Ayesha Rahman"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl bg-white border border-[#E9C7B7] focus:outline-none focus:ring-2 focus:ring-[#A94F2C]"
@@ -249,6 +250,7 @@ export default function CheckoutModal({ isOpen, onClose, item, currentUser, onOr
                   <label className="block text-xs font-semibold text-[#542747] mb-1">Contact Phone Number</label>
                   <input
                     type="text"
+                    placeholder="e.g. 017XX-XXXXXX"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl bg-white border border-[#E9C7B7] focus:outline-none focus:ring-2 focus:ring-[#A94F2C]"
@@ -260,6 +262,7 @@ export default function CheckoutModal({ isOpen, onClose, item, currentUser, onOr
                 <label className="block text-xs font-semibold text-[#542747] mb-1">University Campus</label>
                 <input
                   type="text"
+                  placeholder="e.g. BRAC University, Dhaka University, NSU"
                   value={campus}
                   onChange={(e) => setCampus(e.target.value)}
                   className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl bg-white border border-[#E9C7B7] focus:outline-none focus:ring-2 focus:ring-[#A94F2C]"
@@ -270,6 +273,7 @@ export default function CheckoutModal({ isOpen, onClose, item, currentUser, onOr
                 <label className="block text-xs font-semibold text-[#542747] mb-1">Drop-off Point / Hall / Floor</label>
                 <input
                   type="text"
+                  placeholder="e.g. Building 2, Level 5 Pickup Desk"
                   value={hallOrBuilding}
                   onChange={(e) => setHallOrBuilding(e.target.value)}
                   className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl bg-white border border-[#E9C7B7] focus:outline-none focus:ring-2 focus:ring-[#A94F2C]"
@@ -306,6 +310,14 @@ export default function CheckoutModal({ isOpen, onClose, item, currentUser, onOr
               </div>
             </div>
 
+            {/* Delivery Validation Message */}
+            {errorMessage && (
+              <div className="bg-red-50 border border-red-200 text-red-700 text-xs font-semibold p-3 rounded-xl flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
+
             {/* Next Button */}
             <div className="pt-4 border-t border-[#E9C7B7] flex justify-between items-center">
               <div>
@@ -313,7 +325,15 @@ export default function CheckoutModal({ isOpen, onClose, item, currentUser, onOr
                 <div className="text-lg font-black text-[#542747]">৳{totalAmount.toLocaleString()}</div>
               </div>
               <button
-                onClick={() => setStep('payment')}
+                type="button"
+                onClick={() => {
+                  if (!fullName.trim() || !phone.trim() || !campus.trim() || !hallOrBuilding.trim()) {
+                    setErrorMessage('Please complete your name, phone number, campus, and pickup/drop-off location.');
+                    return;
+                  }
+                  setErrorMessage('');
+                  setStep('payment');
+                }}
                 className="px-6 py-2.5 rounded-xl bg-[#A94F2C] hover:bg-[#8c3e20] text-white font-bold text-sm flex items-center gap-1.5 shadow-md"
               >
                 <span>Continue to Payment</span>
@@ -379,14 +399,14 @@ export default function CheckoutModal({ isOpen, onClose, item, currentUser, onOr
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Lock className="w-4 h-4 text-[#542747]" />
-                    <span className="text-xs font-bold text-[#542747]">Stripe Secure Payment Elements</span>
+                    <span className="text-xs font-bold text-[#542747]">Stripe Card Payment (Sandbox Mode)</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => fillStripeTestCard('success')}
                     className="text-[11px] font-bold text-[#A94F2C] hover:underline bg-[#FFF5EB] px-2 py-0.5 rounded border border-[#E9C7B7]"
                   >
-                    ⚡ Auto-fill Test Card (4242)
+                    Fill Sandbox Card (4242)
                   </button>
                 </div>
 

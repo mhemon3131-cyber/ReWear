@@ -93,7 +93,7 @@ function StorageBanner({ mode, connection, status, loadError, onRetry, onUseOffl
     text = `The backend returned an error: ${loadError}`;
     extra = <button type="button" className={secondary} onClick={onRetry}><RefreshCw className="w-3.5 h-3.5" /> Retry</button>;
   } else if (connection === 'backend' && status) {
-    if (status.identity.mode !== 'demo') {
+    if (status.identity.mode !== 'demo' && status.identity.mode !== 'authenticated') {
       tone = 'error';
       icon = AlertTriangle;
       text = status.identity.message;
@@ -221,7 +221,7 @@ function OutfitBuilder({ onClose, seedItem, frontendListings, user }) {
             });
           }
         }
-        if (st.storage.ready && st.identity.mode === 'demo' && st.identity.userId) {
+        if (st.storage.ready && (st.identity.mode === 'demo' || st.identity.mode === 'authenticated') && st.identity.userId) {
           const res = await listLookbooks(user).catch((e) => ({ error: e }));
           if (!cancelled) {
             if (res.error) setLibraryError(res.error.message);

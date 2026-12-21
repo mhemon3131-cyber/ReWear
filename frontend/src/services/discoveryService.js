@@ -6,6 +6,9 @@ import { toQueryString } from '../discovery/marketplaceFilters';
 
 const API_ROOT = (import.meta.env && import.meta.env.VITE_API_URL) || 'http://localhost:5001/api/v1';
 const DISCOVERY = `${API_ROOT}/discovery`;
+let accessToken = '';
+
+export const setDiscoveryAccessToken = (token) => { accessToken = token || ''; };
 
 export class BackendUnreachableError extends Error {
   constructor(cause) {
@@ -37,7 +40,10 @@ async function request(path, { user, ...options } = {}) {
       ...options,
       headers: {
         ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-        ...(user ? { 'X-ReWear-User': encodeURIComponent(user) } : {}),
+        ...(accessToken ? {
+          Authorization: `Bearer ${accessToken}`,
+          'X-ReWear-User': encodeURIComponent(`Bearer ${accessToken}`),
+        } : user ? { 'X-ReWear-User': encodeURIComponent(user) } : {}),
         ...(options.headers || {}),
       },
     });

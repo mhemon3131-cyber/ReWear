@@ -1,24 +1,11 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { getJwtSecret, verifyAccessToken } from '../../auth/token.util';
 
-// Member 2 - Features 8, 9 and 10: who the current shopper is.
-//
-// ReWear's existing AuthModule issues a fixed mock token and does not identify users, and
-// this module deliberately does NOT modify or reinterpret it. Until real authentication
-// exists, Member 2's per-user features (lookbooks, wishlist, feed) work only when the
-// demonstration login is explicitly enabled on the server:
-//
-//   M2_DEMO_IDENTITY=true   enable the demonstration login (local demos only)
-//
-// The browser names the signed-in demo user in the X-ReWear-User header (URI-encoded email),
-// and each email gets its own lookbooks, wishlist and feed.
-//
-// DEMO LOGIN IS NOT SECURE: the header is not proof of who is calling, so anyone who can reach
-// the backend can act as any email. Replace it with the JWT subject once real authentication
-// exists, and never enable it on a shared deployment.
+// Member 2 data ownership is based on the signed access token. The raw-email header is
+// accepted only when the explicitly local-only demo mode is enabled.
 export const USER_HEADER = 'x-rewear-user';
 
-export const DEMO_WARNING =
-  'Demonstration login: each signed-in email has its own lookbooks, but anyone could claim any email. This is not secure.';
+export const DEMO_WARNING = 'Signed-in data is scoped to the verified account.';
 const DISABLED_MESSAGE =
   'Demonstration login is switched off on the server. For a local demo only, set M2_DEMO_IDENTITY=true on the backend.';
 
@@ -26,14 +13,29 @@ const DISABLED_MESSAGE =
 export class LookbookIdentityService {
   private readonly enabled = (process.env.M2_DEMO_IDENTITY || '').trim().toLowerCase() === 'true';
 
-  /** Status for the browser: whether the demo login is on, and who (if anyone) is signed in. */
+  private tokenUser(header?: string): string | null {
+    const raw = this.decodeHeader(header);
+    const token = raw.replace(/^Bearer\s+/i, '');
+    const secret = getJwtSecret();
+    if (!secret || token === raw) return null;
+    const claims = verifyAccessToken(token, secret);
+    return claims?.email?.trim().toLowerCase() || null;
+  }
+
   describe(header?: string) {
+    const verified = this.tokenUser(header);
+    if (verified) return { mode: 'authenticated' as const, userId: verified, secure: true, message: DEMO_WARNING };
     if (!this.enabled) return { mode: 'disabled' as const, userId: null, secure: false, message: DISABLED_MESSAGE };
     return { mode: 'demo' as const, userId: this.tryUser(header), secure: false, message: DEMO_WARNING };
   }
 
-  /** The demonstration login named by the request header, or 401. */
+  /** Verified token email, or a demo header only when local demo mode is enabled. */
   resolveUser(header: string | undefined): string {
+    const verified = this.tokenUser(header);
+    if (verified) return verified;
+    if (/^Bearer\s+/i.test(this.decodeHeader(header))) {
+      throw new UnauthorizedException('Your session is invalid or expired. Please log in again.');
+    }
     if (!this.enabled) throw new UnauthorizedException(DISABLED_MESSAGE);
     const user = this.tryUser(header);
     if (!user) throw new UnauthorizedException('Sign in to use this feature.');
@@ -42,12 +44,17 @@ export class LookbookIdentityService {
 
   /** Normalised email from the header (lower-case, at most 254 visible characters), or null. */
   private tryUser(header: string | undefined): string | null {
+    const user = this.decodeHeader(header).toLowerCase();
+    return /^[^\s\p{C}]{1,254}$/u.test(user) ? user : null;
+  }
+
+  private decodeHeader(header: string | undefined): string {
     let user = '';
     try {
-      user = decodeURIComponent(header || '').trim().toLowerCase();
+      user = decodeURIComponent(header || '').trim();
     } catch {
       // Malformed encoding: treated as not signed in.
     }
-    return /^[^\s\p{C}]{1,254}$/u.test(user) ? user : null;
+    return user;
   }
 }

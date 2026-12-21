@@ -28,64 +28,15 @@ async function requestJson(path, options = {}) {
 // ==============================
 
 export async function createOrder(orderData) {
-  try {
-    return await requestJson('/checkout/order', {
-      method: 'POST',
-      body: JSON.stringify(orderData),
-    });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    console.warn('Backend offline — using local order generation:', err.message);
-    const deliveryFee = orderData.deliveryOption === 'CAMPUS_PICKUP' ? 0 : 60;
-    const discount = 50;
-    return {
-      id: `ord_${Date.now()}`,
-      orderNumber: `ORD-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-      ...orderData,
-      deliveryFee,
-      discount,
-      totalAmount: Math.max(0, Number(orderData.itemPrice || 0) + deliveryFee - discount),
-      orderStatus: 'CONFIRMED',
-      paymentStatus: orderData.paymentMethod === 'CASH_ON_DELIVERY' ? 'PENDING' : 'PAID',
-      cancellationAllowedUntil: new Date(Date.now() + 1000 * 60 * 60 * 2).toISOString(),
-      createdAt: new Date().toISOString(),
-      _offline: true,
-    };
-  }
+  return requestJson('/checkout/order', { method: 'POST', body: JSON.stringify(orderData) });
 }
 
 export async function processStripePayment(paymentData) {
-  try {
-    return await requestJson('/checkout/stripe-pay', {
-      method: 'POST',
-      body: JSON.stringify(paymentData),
-    });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    console.warn('Backend offline — Stripe payment simulated locally:', err.message);
-    return {
-      success: true,
-      payment: {
-        id: `pay_${Date.now()}`,
-        status: 'SUCCEEDED',
-        stripePaymentIntentId: `pi_stripe_${Date.now()}_local`,
-        stripeCardLast4: paymentData.cardNumberLast4 || '4242',
-      },
-      _offline: true,
-    };
-  }
+  return requestJson('/checkout/stripe-pay', { method: 'POST', body: JSON.stringify(paymentData) });
 }
 
 export async function cancelOrder(orderId) {
-  try {
-    return await requestJson(`/orders/${encodeURIComponent(orderId)}/cancel`, {
-      method: 'POST',
-    });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    console.warn('Backend offline — cancellation applied locally:', err.message);
-    return { success: true, message: 'Order cancelled and refund initiated locally.', _offline: true };
-  }
+  return requestJson(`/orders/${encodeURIComponent(orderId)}/cancel`, { method: 'POST' });
 }
 
 export async function getOrderHistory(buyerEmail) {
@@ -164,68 +115,23 @@ export async function getSwapOffers() {
 }
 
 export async function createSwapOffer(offerData) {
-  try {
-    return await requestJson('/swap-offers', {
-      method: 'POST',
-      body: JSON.stringify(offerData),
-    });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    return {
-      id: `swp_${Date.now()}`,
-      offerNumber: `SWP-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-      ...offerData,
-      status: 'PROPOSED',
-      isEscrowProtected: false,
-      createdAt: new Date().toISOString(),
-      _offline: true,
-    };
-  }
+  return requestJson('/swap-offers', { method: 'POST', body: JSON.stringify(offerData) });
 }
 
 export async function acceptSwapOffer(offerId) {
-  try {
-    return await requestJson(`/swap-offers/${encodeURIComponent(offerId)}/accept`, {
-      method: 'POST',
-    });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    return { success: true, message: 'Items locked in Escrow locally.', _offline: true };
-  }
+  return requestJson(`/swap-offers/${encodeURIComponent(offerId)}/accept`, { method: 'POST' });
 }
 
 export async function counterSwapOffer(offerId, payload) {
-  try {
-    return await requestJson(`/swap-offers/${encodeURIComponent(offerId)}/counter`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    return { success: true, _offline: true };
-  }
+  return requestJson(`/swap-offers/${encodeURIComponent(offerId)}/counter`, { method: 'POST', body: JSON.stringify(payload) });
 }
 
 export async function completeSwapOffer(offerId) {
-  try {
-    return await requestJson(`/swap-offers/${encodeURIComponent(offerId)}/complete`, {
-      method: 'POST',
-    });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    return { success: true, message: 'Swap completed locally.', _offline: true };
-  }
+  return requestJson(`/swap-offers/${encodeURIComponent(offerId)}/complete`, { method: 'POST' });
 }
 
 export async function rejectSwapOffer(offerId) {
-  try {
-    return await requestJson(`/swap-offers/${encodeURIComponent(offerId)}/reject`, {
-      method: 'POST',
-    });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    return { success: true, _offline: true };
-  }
+  return requestJson(`/swap-offers/${encodeURIComponent(offerId)}/reject`, { method: 'POST' });
 }
 
 // ==============================
@@ -262,45 +168,19 @@ export async function checkRentalAvailability({ listingId, startDate, endDate, d
 }
 
 export async function createRentalBooking(payload) {
-  try {
-    return await requestJson('/rentals', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    return null;
-  }
+  return requestJson('/rentals', { method: 'POST', body: JSON.stringify(payload) });
 }
 
 export async function activateRentalBooking(id) {
-  try {
-    return await requestJson(`/rentals/${encodeURIComponent(id)}/activate`, { method: 'POST' });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    return null;
-  }
+  return requestJson(`/rentals/${encodeURIComponent(id)}/activate`, { method: 'POST' });
 }
 
 export async function confirmRentalReturn(id, payload) {
-  try {
-    return await requestJson(`/rentals/${encodeURIComponent(id)}/return`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    return null;
-  }
+  return requestJson(`/rentals/${encodeURIComponent(id)}/return`, { method: 'POST', body: JSON.stringify(payload) });
 }
 
 export async function cancelRentalBooking(id) {
-  try {
-    return await requestJson(`/rentals/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    return null;
-  }
+  return requestJson(`/rentals/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
 }
 
 // ==============================
@@ -325,42 +205,19 @@ export async function lookupShipment(trackingOrId) {
 }
 
 export async function createShipment(payload) {
-  try {
-    return await requestJson('/shipments', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    return null;
-  }
+  return requestJson('/shipments', { method: 'POST', body: JSON.stringify(payload) });
 }
 
 export async function stepShipmentStatus(id) {
-  try {
-    return await requestJson(`/shipments/${encodeURIComponent(id)}/step`, { method: 'POST' });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    return null;
-  }
+  return requestJson(`/shipments/${encodeURIComponent(id)}/step`, { method: 'POST' });
 }
 
 export async function confirmShipmentDelivery(id) {
-  try {
-    return await requestJson(`/shipments/${encodeURIComponent(id)}/confirm-delivery`, { method: 'POST' });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    return null;
-  }
+  return requestJson(`/shipments/${encodeURIComponent(id)}/confirm-delivery`, { method: 'POST' });
 }
 
 export async function initiateRentalReturnShipment(id) {
-  try {
-    return await requestJson(`/shipments/${encodeURIComponent(id)}/initiate-return`, { method: 'POST' });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    return null;
-  }
+  return requestJson(`/shipments/${encodeURIComponent(id)}/initiate-return`, { method: 'POST' });
 }
 
 export async function getShipmentNotifications() {
@@ -372,11 +229,7 @@ export async function getShipmentNotifications() {
 }
 
 export async function markShipmentNotificationRead(id) {
-  try {
-    return await requestJson(`/shipments/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' });
-  } catch {
-    return null;
-  }
+  return requestJson(`/shipments/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' });
 }
 
 // ==============================
@@ -393,49 +246,17 @@ export async function getDisputes(status) {
 }
 
 export async function createDispute(payload) {
-  try {
-    return await requestJson('/disputes', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    return null;
-  }
+  return requestJson('/disputes', { method: 'POST', body: JSON.stringify(payload) });
 }
 
 export async function submitDisputeEvidence(id, payload) {
-  try {
-    return await requestJson(`/disputes/${encodeURIComponent(id)}/evidence`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    return null;
-  }
+  return requestJson(`/disputes/${encodeURIComponent(id)}/evidence`, { method: 'POST', body: JSON.stringify(payload) });
 }
 
 export async function markDisputeUnderReview(id, adminNotes) {
-  try {
-    return await requestJson(`/disputes/${encodeURIComponent(id)}/review`, {
-      method: 'POST',
-      body: JSON.stringify({ adminNotes }),
-    });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    return null;
-  }
+  return requestJson(`/disputes/${encodeURIComponent(id)}/review`, { method: 'POST', body: JSON.stringify({ adminNotes }) });
 }
 
 export async function resolveDispute(id, payload) {
-  try {
-    return await requestJson(`/disputes/${encodeURIComponent(id)}/resolve`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  } catch (err) {
-    if (err.isServerError) throw err;
-    return null;
-  }
+  return requestJson(`/disputes/${encodeURIComponent(id)}/resolve`, { method: 'POST', body: JSON.stringify(payload) });
 }

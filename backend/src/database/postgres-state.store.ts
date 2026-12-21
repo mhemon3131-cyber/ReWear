@@ -41,6 +41,58 @@ export class PostgresStateStore implements OnModuleInit, OnModuleDestroy {
     return fallback;
   }
 
+  async findUserByEmail(email: string) {
+    const result = await this.db().query(
+      `SELECT id, name, email, university, is_student_verified AS "isStudentVerified",
+              swap_credit_balance AS "swapCreditBalance", reputation_score AS "reputationScore",
+              password_hash AS "passwordHash", role, created_at AS "createdAt"
+       FROM users WHERE email = $1`,
+      [email.trim().toLowerCase()],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async listUsers() {
+    const result = await this.db().query(
+      `SELECT id, name, email, university, is_student_verified AS "isStudentVerified",
+              swap_credit_balance AS "swapCreditBalance", reputation_score AS "reputationScore",
+              role, created_at AS "createdAt" FROM users ORDER BY created_at, id`,
+    );
+    return result.rows;
+  }
+
+  async createUser(user: {
+    id: string; name: string; email: string; university?: string; isStudentVerified: boolean;
+    swapCreditBalance: number; reputationScore: number; passwordHash: string; role: string;
+  }) {
+    const client = await this.db().connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        `INSERT INTO users(id, name, email, university, is_student_verified, swap_credit_balance, reputation_score, password_hash, role)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         RETURNING id, name, email, university, is_student_verified AS "isStudentVerified",
+                   swap_credit_balance AS "swapCreditBalance", reputation_score AS "reputationScore",
+                   role, created_at AS "createdAt"`,
+        [user.id, user.name, user.email.trim().toLowerCase(), user.university ?? null, user.isStudentVerified,
+          user.swapCreditBalance, user.reputationScore, user.passwordHash, user.role],
+      );
+      const created = result.rows[0];
+      await client.query(
+        `INSERT INTO rewear_state(namespace, id, position, payload)
+         VALUES ('users', $1, 0, $2::jsonb)`,
+        [created.id, JSON.stringify(created)],
+      );
+      await client.query('COMMIT');
+      return created;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   private restoreDates(value: unknown, key = ''): unknown {
     const dateKeys = new Set([
       'createdAt', 'updatedAt', 'pickupRequestedAt', 'estimatedDelivery',
