@@ -1555,6 +1555,7 @@ export default function App() {
         isOpen={isSwapStudioOpen}
         onClose={() => setIsSwapStudioOpen(false)}
         targetItem={swapTargetItem}
+        listings={listings}
         currentUser={currentUser}
         onArrangeDelivery={(draft) => {
           setIsSwapStudioOpen(false);
