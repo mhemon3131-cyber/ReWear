@@ -125,7 +125,7 @@ function StorageBanner({ mode, connection, status, loadError, onRetry, onUseOffl
         <span className="flex items-start gap-1.5 font-semibold"><Icon className="w-4 h-4 shrink-0" /> {text}</span>
         {extra}
       </div>
-      {mode === 'backend' && status?.identity?.mode === 'demo' && status.identity.userId && (
+      {mode === 'backend' && (status?.identity?.mode === 'demo' || status?.identity?.mode === 'authenticated') && status.identity.userId && (
         <div className="mt-1 text-[11px] opacity-80">
           Lookbooks for <strong>{status.identity.userId}</strong>. {status.identity.message}
         </div>
@@ -164,7 +164,7 @@ function OutfitBuilder({ onClose, seedItem, frontendListings, user }) {
 
   const mode = useOffline ? 'offline' : connection === 'backend' ? 'backend' : 'none';
   const backendUsable =
-    mode === 'backend' && status?.storage?.ready && status?.identity?.mode === 'demo' && Boolean(status.identity.userId);
+    mode === 'backend' && status?.storage?.ready && (status?.identity?.mode === 'demo' || status?.identity?.mode === 'authenticated') && Boolean(status.identity.userId);
   const canSave = mode === 'offline' ? offlineStore.available : backendUsable;
 
   const offlineGarments = useMemo(() => frontendListings.map(garmentFromFrontend), [frontendListings]);
