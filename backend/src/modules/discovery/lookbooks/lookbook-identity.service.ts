@@ -1,51 +1,53 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 
-// Member 2 - Feature 10: who owns a lookbook.
+// Member 2 - Features 8, 9 and 10: who the current shopper is.
 //
 // ReWear's existing AuthModule issues a fixed mock token and does not identify users, and
 // this module deliberately does NOT modify or reinterpret it. Until real authentication
-// exists, lookbooks are only available through an explicitly enabled DEMO identity:
+// exists, Member 2's per-user features (lookbooks, wishlist, feed) work only when the
+// demonstration login is explicitly enabled on the server:
 //
-//   M2_DEMO_IDENTITY=true          enable the fixed demo identity (local demos only)
-//   M2_DEMO_USER_ID=demo_buyer_m2  optional; the single owner used for every request
+//   M2_DEMO_IDENTITY=true   enable the demonstration login (local demos only)
 //
-// DEMO IDENTITY IS NOT SECURE: anyone who can reach the backend acts as this one user.
-// It provides no per-user accounts and must never be enabled on a shared deployment.
+// The browser names the signed-in demo user in the X-ReWear-User header (URI-encoded email),
+// and each email gets its own lookbooks, wishlist and feed.
+//
+// DEMO LOGIN IS NOT SECURE: the header is not proof of who is calling, so anyone who can reach
+// the backend can act as any email. Replace it with the JWT subject once real authentication
+// exists, and never enable it on a shared deployment.
+export const USER_HEADER = 'x-rewear-user';
 
-const VALID_ID = /^[A-Za-z0-9_.@-]{1,100}$/;
 export const DEMO_WARNING =
-  'Demo identity: every request acts as one fixed user. This is not a secure per-user account.';
+  'Demonstration login: each signed-in email has its own lookbooks, but anyone could claim any email. This is not secure.';
+const DISABLED_MESSAGE =
+  'Demonstration login is switched off on the server. For a local demo only, set M2_DEMO_IDENTITY=true on the backend.';
 
 @Injectable()
 export class LookbookIdentityService {
-  private readonly enabled: boolean;
-  private readonly userId: string | null;
-  private readonly problem: string | null;
+  private readonly enabled = (process.env.M2_DEMO_IDENTITY || '').trim().toLowerCase() === 'true';
 
-  constructor() {
-    const flag = (process.env.M2_DEMO_IDENTITY || '').trim().toLowerCase() === 'true';
-    const id = (process.env.M2_DEMO_USER_ID || 'demo_buyer_m2').trim();
-    this.problem = flag && !VALID_ID.test(id) ? 'M2_DEMO_USER_ID must be 1-100 characters of A-Z, 0-9, _ . @ -' : null;
-    this.enabled = flag && !this.problem;
-    this.userId = this.enabled ? id : null;
+  /** Status for the browser: whether the demo login is on, and who (if anyone) is signed in. */
+  describe(header?: string) {
+    if (!this.enabled) return { mode: 'disabled' as const, userId: null, secure: false, message: DISABLED_MESSAGE };
+    return { mode: 'demo' as const, userId: this.tryUser(header), secure: false, message: DEMO_WARNING };
   }
 
-  describe() {
-    return {
-      mode: this.enabled ? ('demo' as const) : ('disabled' as const),
-      userId: this.userId,
-      secure: false,
-      message: this.enabled
-        ? DEMO_WARNING
-        : this.problem ||
-          'Lookbooks need a signed-in user, but ReWear does not yet have real authentication. ' +
-            'For a local demo only, set M2_DEMO_IDENTITY=true on the backend.',
-    };
+  /** The demonstration login named by the request header, or 401. */
+  resolveUser(header: string | undefined): string {
+    if (!this.enabled) throw new UnauthorizedException(DISABLED_MESSAGE);
+    const user = this.tryUser(header);
+    if (!user) throw new UnauthorizedException('Sign in to use this feature.');
+    return user;
   }
 
-  /** Owner for the current request, or 401 when no identity is available. */
-  resolveOwner(): string {
-    if (!this.enabled || !this.userId) throw new UnauthorizedException(this.describe().message);
-    return this.userId;
+  /** Normalised email from the header (lower-case, at most 254 visible characters), or null. */
+  private tryUser(header: string | undefined): string | null {
+    let user = '';
+    try {
+      user = decodeURIComponent(header || '').trim().toLowerCase();
+    } catch {
+      // Malformed encoding: treated as not signed in.
+    }
+    return /^[^\s\p{C}]{1,254}$/u.test(user) ? user : null;
   }
 }

@@ -86,9 +86,20 @@ export function adaptBackendListing(entity) {
     hasDefectDisclosure: !!entity.defectDisclosure,
     defectNote: entity.defectDisclosure || 'No disclosure provided.',
     likes: entity.analytics?.wishlistSaves ?? 0,
-    isWishlisted: false,
     isServerOnly: true,
   };
+}
+
+const LIVE_FIELDS = ['price', 'salePrice', 'estimatedValueBDT', 'swapCredits', 'rentPrice', 'rentalPricePerDay', 'modes', 'status'];
+
+/**
+ * A frontend card with the prices, modes and status of `record` (a backend listing), so a card
+ * never shows an outdated price. Returns the same object when nothing differs.
+ */
+export function withLiveValues(item, record) {
+  const card = adaptBackendListing(record);
+  const changed = LIVE_FIELDS.filter((f) => JSON.stringify(card[f] ?? null) !== JSON.stringify(item[f] ?? null));
+  return changed.length ? { ...item, ...Object.fromEntries(changed.map((f) => [f, card[f]])) } : item;
 }
 
 /**
@@ -106,9 +117,10 @@ export function reconcileListings({ backendResults, frontendListings, knownIds, 
   const byBackendId = new Map();
   const localOnly = [];
   for (const item of frontendListings) {
-    const { backendId } = resolveBackendId(item, knownIds);
+    const { backendId, reason } = resolveBackendId(item, knownIds);
     if (backendId) byBackendId.set(backendId, item);
-    else localOnly.push(item);
+    // A seed card whose listing was deleted on the server is gone, not "local only".
+    else if (reason !== 'seed-not-on-server') localOnly.push(item);
   }
 
   const entries = [];

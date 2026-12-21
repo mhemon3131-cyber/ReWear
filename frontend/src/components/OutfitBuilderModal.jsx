@@ -13,6 +13,7 @@ import {
   searchListings, getLookbookStatus, listLookbooks, getLookbook, createLookbook, updateLookbook, deleteLookbook,
   BackendUnreachableError,
 } from '../services/discoveryService';
+import Thumb from './GarmentThumb';
 import { resolveBackendId } from '../discovery/listingIdMap';
 import {
   SLOT_ORDER, SLOT_LABELS, MAX_LOOKBOOK_ITEMS, AVAILABILITY_LABELS, inferSlot, garmentFromBackend, garmentFromFrontend,
@@ -32,18 +33,6 @@ const AVAIL_CLS = {
 };
 const fmt = (n) => Number(n).toLocaleString('en-US');
 const EMPTY_FORM = { name: '', occasion: '', notes: '' };
-
-function Thumb({ src, alt, className = '' }) {
-  const [broken, setBroken] = useState(false);
-  if (!src || broken) {
-    return (
-      <div className={`flex items-center justify-center bg-[#FFF5EB] text-[#E9C7B7] ${className}`}>
-        <Shirt className="w-6 h-6" />
-      </div>
-    );
-  }
-  return <img src={src} alt={alt} onError={() => setBroken(true)} className={`object-cover ${className}`} />;
-}
 
 function AvailabilityBadge({ availability }) {
   return (
@@ -108,6 +97,9 @@ function StorageBanner({ mode, connection, status, loadError, onRetry, onUseOffl
       tone = 'error';
       icon = AlertTriangle;
       text = status.identity.message;
+    } else if (!status.identity.userId) {
+      tone = 'info';
+      text = 'Sign in to save lookbooks. You can still build an outfit and see its totals.';
     } else if (!status.storage.ready) {
       tone = 'error';
       icon = AlertTriangle;
@@ -133,22 +125,24 @@ function StorageBanner({ mode, connection, status, loadError, onRetry, onUseOffl
         <span className="flex items-start gap-1.5 font-semibold"><Icon className="w-4 h-4 shrink-0" /> {text}</span>
         {extra}
       </div>
-      {mode === 'backend' && status?.identity?.mode === 'demo' && (
+      {mode === 'backend' && status?.identity?.mode === 'demo' && status.identity.userId && (
         <div className="mt-1 text-[11px] opacity-80">
-          Signed in as demo identity <strong>{status.identity.userId}</strong>. {status.identity.message}
+          Lookbooks for <strong>{status.identity.userId}</strong>. {status.identity.message}
         </div>
       )}
     </div>
   );
 }
 
-export default function OutfitBuilderModal({ isOpen, onClose, seedItem, frontendListings }) {
+// `user` is the signed-in demonstration login (email) or null; each user has their own lookbooks.
+// App.jsx remounts this modal (key) when the user changes, so no state leaks between accounts.
+export default function OutfitBuilderModal({ isOpen, onClose, seedItem, frontendListings, user }) {
   if (!isOpen) return null;
-  return <OutfitBuilder onClose={onClose} seedItem={seedItem} frontendListings={frontendListings} />;
+  return <OutfitBuilder onClose={onClose} seedItem={seedItem} frontendListings={frontendListings} user={user} />;
 }
 
-function OutfitBuilder({ onClose, seedItem, frontendListings }) {
-  const offlineStore = useMemo(() => createOfflineLookbookStore(), []);
+function OutfitBuilder({ onClose, seedItem, frontendListings, user }) {
+  const offlineStore = useMemo(() => createOfflineLookbookStore(undefined, user), [user]);
   const [reloadToken, setReloadToken] = useState(0);
   const [connection, setConnection] = useState('checking'); // checking | backend | unreachable | error
   const [useOffline, setUseOffline] = useState(false);
@@ -169,7 +163,8 @@ function OutfitBuilder({ onClose, seedItem, frontendListings }) {
   const [pickerQuery, setPickerQuery] = useState('');
 
   const mode = useOffline ? 'offline' : connection === 'backend' ? 'backend' : 'none';
-  const backendUsable = mode === 'backend' && status?.storage?.ready && status?.identity?.mode === 'demo';
+  const backendUsable =
+    mode === 'backend' && status?.storage?.ready && status?.identity?.mode === 'demo' && Boolean(status.identity.userId);
   const canSave = mode === 'offline' ? offlineStore.available : backendUsable;
 
   const offlineGarments = useMemo(() => frontendListings.map(garmentFromFrontend), [frontendListings]);
@@ -192,13 +187,13 @@ function OutfitBuilder({ onClose, seedItem, frontendListings }) {
       return;
     }
     try {
-      const res = await listLookbooks();
+      const res = await listLookbooks(user);
       setLookbooks(res.lookbooks);
     } catch (err) {
       setLookbooks([]);
       setLibraryError(err instanceof BackendUnreachableError ? 'Backend unreachable. Could not load lookbooks.' : err.message);
     }
-  }, [useOffline, presentOffline]);
+  }, [useOffline, presentOffline, user]);
 
   // Initial connection + catalogue (re-run on Retry).
   useEffect(() => {
@@ -206,7 +201,7 @@ function OutfitBuilder({ onClose, seedItem, frontendListings }) {
     let cancelled = false;
     (async () => {
       try {
-        const [st, cat] = await Promise.all([getLookbookStatus(), searchListings({ sort: 'newest' })]);
+        const [st, cat] = await Promise.all([getLookbookStatus(user), searchListings({ sort: 'newest' })]);
         if (cancelled) return;
         const garments = (cat.results || []).map(garmentFromBackend);
         setStatus(st);
@@ -226,8 +221,8 @@ function OutfitBuilder({ onClose, seedItem, frontendListings }) {
             });
           }
         }
-        if (st.storage.ready && st.identity.mode === 'demo') {
-          const res = await listLookbooks().catch((e) => ({ error: e }));
+        if (st.storage.ready && st.identity.mode === 'demo' && st.identity.userId) {
+          const res = await listLookbooks(user).catch((e) => ({ error: e }));
           if (!cancelled) {
             if (res.error) setLibraryError(res.error.message);
             else setLookbooks(res.lookbooks);
@@ -246,7 +241,7 @@ function OutfitBuilder({ onClose, seedItem, frontendListings }) {
     return () => {
       cancelled = true;
     };
-  }, [reloadToken, useOffline, seedItem]);
+  }, [reloadToken, useOffline, seedItem, user]);
 
   const resetBuilder = () => {
     setSelection([]);
@@ -306,7 +301,7 @@ function OutfitBuilder({ onClose, seedItem, frontendListings }) {
         else offlineStore.create(payload, garmentsByKey);
         setNotice({ tone: 'warn', text: `"${form.name.trim()}" saved in THIS BROWSER ONLY (offline demo). It was not saved on the server.` });
       } else {
-        const res = editingId ? await updateLookbook(editingId, payload) : await createLookbook(payload);
+        const res = editingId ? await updateLookbook(user, editingId, payload) : await createLookbook(user, payload);
         setNotice(
           res.storage.persistent
             ? { tone: 'ok', text: `"${res.lookbook.name}" ${editingId ? 'updated' : 'saved'} in PostgreSQL.` }
@@ -348,7 +343,7 @@ function OutfitBuilder({ onClose, seedItem, frontendListings }) {
       return;
     }
     try {
-      const res = await getLookbook(lb.id);
+      const res = await getLookbook(user, lb.id);
       setDetail(res.lookbook);
     } catch (err) {
       setNotice({ tone: 'error', text: err instanceof BackendUnreachableError ? 'Backend unreachable.' : err.message });
@@ -359,7 +354,7 @@ function OutfitBuilder({ onClose, seedItem, frontendListings }) {
     setBusy(true);
     try {
       if (mode === 'offline') offlineStore.remove(id);
-      else await deleteLookbook(id);
+      else await deleteLookbook(user, id);
       setNotice({ tone: mode === 'offline' ? 'warn' : 'ok', text: mode === 'offline' ? 'Deleted from this browser (offline demo).' : 'Lookbook deleted.' });
       if (editingId === id) resetBuilder();
       if (detail?.id === id) setDetail(null);

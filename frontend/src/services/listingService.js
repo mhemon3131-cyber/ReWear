@@ -510,14 +510,25 @@ export async function updateBackendListingStatus(id, newStatus, reason) {
   return { success: true, newStatus };
 }
 
-export async function deleteBackendListing(id) {
+// The two calls below report failures instead of pretending they worked: wishlist alerts are
+// based on what the server has, so the seller must know when a change did not arrive there.
+async function changeListing(method, id, body) {
+  let res;
   try {
-    const res = await fetch(`${API_BASE}/${id}`, { method: 'DELETE' });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch (err) {
-    console.warn('Backend API offline, deleting listing locally:', err.message);
+    res = await fetch(`${API_BASE}/${encodeURIComponent(id)}`, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new Error('The ReWear server could not be reached. Nothing was changed.');
   }
-  return { success: true };
+  if (res.status === 404) return null; // exists only in this browser
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message ? String(data.message) : `Request failed (${res.status})`);
+  return data;
 }
+
+/** Returns the updated listing, or null if the server does not have it. */
+export const updateBackendListingPrices = (id, prices) => changeListing('PUT', id, prices);
+export const deleteBackendListing = (id) => changeListing('DELETE', id);

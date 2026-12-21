@@ -1,4 +1,4 @@
-// Member 2: apply the lookbook migration (safe to run repeatedly; never drops data).
+// Member 2: apply every sql/m2_*.sql migration in order (safe to run repeatedly; never drops data).
 // Usage (from the backend folder):  node scripts/member2-migrate.js
 // Connection string comes from M2_DATABASE_URL, else DATABASE_URL, else backend/.env.
 const fs = require('node:fs');
@@ -23,14 +23,14 @@ async function main() {
     console.error('No database configured. Set M2_DATABASE_URL (or DATABASE_URL), e.g.\n  postgres://postgres:<password>@localhost:5432/rewear_db');
     process.exit(2);
   }
-  const sqlFile = path.resolve(__dirname, '..', 'src', 'modules', 'discovery', 'sql', 'm2_001_lookbooks.sql');
-  const sql = fs.readFileSync(sqlFile, 'utf8');
+  const sqlDir = path.resolve(__dirname, '..', 'src', 'modules', 'discovery', 'sql');
+  const sqlFiles = fs.readdirSync(sqlDir).filter((f) => /^m2_\d+_.*\.sql$/.test(f)).sort();
   const client = new Client({ connectionString: url, connectionTimeoutMillis: 5000 });
   try {
     await client.connect();
-    await client.query(sql);
+    for (const file of sqlFiles) await client.query(fs.readFileSync(path.join(sqlDir, file), 'utf8'));
     const { rows } = await client.query('SELECT version, applied_at FROM m2_schema_migrations ORDER BY applied_at');
-    console.log('Member 2 lookbook migration applied. Recorded versions:');
+    console.log('Member 2 migrations applied. Recorded versions:');
     for (const r of rows) console.log(`  ${r.version}  (${new Date(r.applied_at).toISOString()})`);
   } catch (err) {
     console.error(`Migration failed: ${err.code ? err.code + ' ' : ''}${err.message}`);

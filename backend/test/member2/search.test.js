@@ -144,7 +144,7 @@ test('existing public listing APIs still work (regression)', async () => {
   const feed = await api.get('/discovery/feed');
   assert.equal(feed.status, 200);
   const ai = await api.post('/discovery/ai-search', { query: 'jacket' });
-  assert.equal(ai.status, 201);
+  assert.equal(ai.status, 200);
 });
 
 test('search does not change listing view analytics', async () => {

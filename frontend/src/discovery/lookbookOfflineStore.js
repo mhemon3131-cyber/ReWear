@@ -6,6 +6,8 @@
 import { availabilityFromStatus, computeTotals, garmentFromFrontend } from './outfitModel.js';
 
 export const OFFLINE_KEY = 'rewear.m2.offlineDemoLookbooks.v1';
+/** Each signed-in demo user gets their own browser list; a signed-out visitor uses the plain key. */
+export const offlineKeyFor = (owner) => (owner ? `${OFFLINE_KEY}:${String(owner).toLowerCase()}` : OFFLINE_KEY);
 
 function defaultStorage() {
   try {
@@ -15,10 +17,11 @@ function defaultStorage() {
   }
 }
 
-export function createOfflineLookbookStore(storage = defaultStorage()) {
+export function createOfflineLookbookStore(storage = defaultStorage(), owner = null) {
+  const key = offlineKeyFor(owner);
   const read = () => {
     try {
-      const parsed = JSON.parse(storage?.getItem(OFFLINE_KEY) || '[]');
+      const parsed = JSON.parse(storage?.getItem(key) || '[]');
       return Array.isArray(parsed) ? parsed : [];
     } catch {
       return [];
@@ -26,7 +29,7 @@ export function createOfflineLookbookStore(storage = defaultStorage()) {
   };
   const write = (records) => {
     if (!storage) throw new Error('Browser storage is unavailable, so the offline demo cannot save.');
-    storage.setItem(OFFLINE_KEY, JSON.stringify(records));
+    storage.setItem(key, JSON.stringify(records));
   };
   const now = () => new Date().toISOString();
 

@@ -29,13 +29,13 @@ import {
   Lightbulb,
   Upload,
 } from 'lucide-react';
+import InventoryPriceEditor from './InventoryPriceEditor';
 import {
   requestAiCopilotDraft,
   requestPriceAdvice,
   fetchSellerAnalytics,
   createBackendListing,
   updateBackendListingStatus,
-  deleteBackendListing,
 } from '../services/listingService';
 
 const SAMPLE_GARMENTS = [
@@ -136,6 +136,8 @@ export default function SellerStudioModal({
   onListingCreated,
   onListingUpdated,
   onListingDeleted,
+  onListingPriceChange,
+  backendIdFor,
   initialTab = 'create',
 }) {
   const [activeTab, setActiveTab] = useState(initialTab);
@@ -505,14 +507,16 @@ export default function SellerStudioModal({
 
   // Status transitions — fixed callback object shape matching App.jsx!
   const handleStatusChange = async (itemId, nextStatus, label) => {
-    await updateBackendListingStatus(itemId, nextStatus, label);
+    // Demo cards have their own IDs (1-4), so look up the ID the server uses.
+    const backendId = backendIdFor(listings.find((l) => l.id === itemId)) ?? itemId;
+    await updateBackendListingStatus(backendId, nextStatus, label);
     onListingUpdated({ id: itemId, status: nextStatus });
     showNotice('success', `Listing status updated to ${nextStatus}.`);
   };
 
+  // App.jsx removes it on the server (using the server's ID) and reports any failure.
   const handleDelete = async (itemId) => {
-    await deleteBackendListing(itemId);
-    onListingDeleted(itemId);
+    await onListingDeleted(itemId);
     showNotice('info', 'Listing removed from your inventory.');
   };
 
@@ -1349,7 +1353,37 @@ export default function SellerStudioModal({
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 w-full sm:w-auto justify-end flex-wrap">
+                        {/* Status Guard Indicator */}
+                        <div className="text-right sm:text-center px-2">
+                          {isReserved && (
+                            <div className="flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
+                              <Lock className="w-3.5 h-3.5 text-amber-700" />
+                              <span>Escrow Locked</span>
+                            </div>
+                          )}
+                          {isSold && (
+                            <div className="flex items-center gap-1 text-[11px] font-bold text-purple-800 bg-purple-50 px-2.5 py-1 rounded-lg border border-purple-200">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-purple-700" />
+                              <span>Transacted</span>
+                            </div>
+                          )}
+                          {isAvailable && (
+                            <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                              <span>Live in Market</span>
+                            </div>
+                          )}
+                          {isDraft && (
+                            <div className="flex items-center gap-1 text-[11px] font-bold text-gray-700 bg-gray-50 px-2.5 py-1 rounded-lg border border-gray-200">
+                              <PauseCircle className="w-3.5 h-3.5 text-gray-500" />
+                              <span>Unpublished</span>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Inventory Actions */}
+                        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+                          {!isSold && <InventoryPriceEditor item={item} onSave={(prices) => onListingPriceChange(item, prices)} />}
                           {isDraft && (
                             <button
                               type="button"

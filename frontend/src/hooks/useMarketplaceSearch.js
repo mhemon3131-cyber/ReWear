@@ -1,14 +1,14 @@
 // Member 2 - Feature 6: Advanced Multi-Filter Marketplace Search (React hook).
 //
 // Primary path: GET /api/v1/discovery/search on the NestJS backend.
-// Results are reconciled with App.jsx's `listings` state so the card objects passed to
-// Checkout / SmartSwap / Seller Studio are the same objects as before.
+// Results are reconciled with App.jsx's `listings` state; cards show the server's current
+// price and status, so they always agree with the feed and the wishlist.
 //
 // Listings the server does not know (e.g. Seller Studio items saved while the backend was
 // offline) are filtered locally with identical rules and labelled "local only".
 // If the backend cannot be reached at all, the whole grid is filtered locally and the UI
 // says so. An HTTP error from the server is shown as an error; it never switches to local.
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { searchListings, BackendUnreachableError } from '../services/discoveryService';
 import {
   EMPTY_FILTERS,
@@ -20,12 +20,13 @@ import {
   matchesCriteria,
   filterFrontendListings,
 } from '../discovery/marketplaceFilters';
-import { reconcileListings } from '../discovery/listingIdMap';
+import { reconcileListings, resolveBackendId, withLiveValues } from '../discovery/listingIdMap';
 
 const uniqueSorted = (values) =>
   Array.from(new Set(values.filter((v) => typeof v === 'string' && v.trim() !== ''))).sort((a, b) => a.localeCompare(b));
 
-export function useMarketplaceSearch({ listings, keyword, mode }) {
+/** @param refreshKey change this value to search again */
+export function useMarketplaceSearch({ listings, keyword, mode, refreshKey }) {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [response, setResponse] = useState(null); // { key, data }
   const [phase, setPhase] = useState('loading'); // 'loading' | 'online' | 'offline' | 'error'
@@ -43,7 +44,7 @@ export function useMarketplaceSearch({ listings, keyword, mode }) {
   const criteriaKey = JSON.stringify(criteria);
   // Refetch when listings are added/removed/change status so new Seller Studio items are
   // confirmed against the server catalogue.
-  const listingsKey = listings.map((l) => `${l.id}:${l.status}`).join('|');
+  const listingsKey = listings.map((l) => `${l.id}:${l.status}:${l.salePrice}`).join('|');
   const isValid = validationErrors.length === 0;
 
   useEffect(() => {
@@ -69,7 +70,7 @@ export function useMarketplaceSearch({ listings, keyword, mode }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [criteriaKey, listingsKey, isValid]);
+  }, [criteriaKey, listingsKey, isValid, refreshKey]);
 
   const view = useMemo(() => {
     const empty = { items: [], provenance: new Map(), localOnlyCount: 0 };
@@ -95,7 +96,7 @@ export function useMarketplaceSearch({ listings, keyword, mode }) {
     const cmp = comparatorFor(criteria.sort);
     const merged = [...entries, ...localMatches].sort((a, b) => cmp(a.record, b.record));
     return {
-      items: merged.map((e) => e.item),
+      items: merged.map((e) => (e.provenance === 'server' ? withLiveValues(e.item, e.record) : e.item)),
       provenance: new Map(merged.map((e) => [e.item.id, e.provenance])),
       localOnlyCount: localMatches.length,
       source: 'online',
@@ -111,7 +112,15 @@ export function useMarketplaceSearch({ listings, keyword, mode }) {
     };
   }, [phase, response, listings, filters.categories, filters.sizes]);
 
+  const knownIds = useMemo(() => new Set(response?.data?.catalog?.knownIds || []), [response]);
+  /** Server ID of a card, or null if the server cannot know it. */
+  const backendIdFor = useCallback(
+    (item) => resolveBackendId(item, knownIds).backendId ?? (typeof item?.id === 'string' ? item.id : null),
+    [knownIds],
+  );
+
   return {
+    backendIdFor,
     filters,
     setFilters,
     resetFilters: () => setFilters(EMPTY_FILTERS),
