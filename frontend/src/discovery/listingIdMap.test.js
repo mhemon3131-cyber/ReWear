@@ -9,6 +9,7 @@ import {
   resolveBackendId,
   reconcileListings,
   adaptBackendListing,
+  withLiveValues,
 } from './listingIdMap.js';
 
 const appSource = readFileSync(fileURLToPath(new URL('../App.jsx', import.meta.url)), 'utf8');
@@ -98,4 +99,23 @@ test('adaptBackendListing keeps purchase, rental and credit values separate', ()
   assert.equal(a.rentPrice, '৳350/day');
   assert.equal(a.swapCredits, 60);
   assert.equal(a.isServerOnly, true);
+});
+
+test('a seed card whose listing was deleted on the server is not shown as local-only', () => {
+  const { entries, localOnly } = reconcileListings({
+    backendResults: [], frontendListings: [card(2, 'Aarong Heritage', 'S')], knownIds: new Set(['list_1']), everSeenFrontendIds: new Set([2]),
+  });
+  assert.deepEqual([entries, localOnly], [[], []]);
+});
+
+test('withLiveValues shows the server price and status, and keeps the object when nothing differs', () => {
+  const record = entity('list_1', 'Zara Eco-Line', 'M');
+  const current = withLiveValues(card(1, 'Zara Eco-Line', 'M', { title: 'My title' }), record);
+  assert.equal(current.price, '৳100');
+  assert.equal(current.rentPrice, '৳10/day');
+  assert.equal(current.title, 'My title');
+  assert.equal(current.id, 1);
+  assert.equal(withLiveValues(current, record), current);
+  const dropped = withLiveValues(current, { ...record, salePrice: 80, status: 'RESERVED' });
+  assert.deepEqual([dropped.price, dropped.salePrice, dropped.status], ['৳80', 80, 'RESERVED']);
 });

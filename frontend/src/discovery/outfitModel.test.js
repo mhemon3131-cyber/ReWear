@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { inferSlot, computeTotals, garmentFromFrontend, validateLookbookForm } from './outfitModel.js';
-import { createOfflineLookbookStore, presentOfflineLookbook, OFFLINE_KEY } from './lookbookOfflineStore.js';
+import { createOfflineLookbookStore, presentOfflineLookbook, OFFLINE_KEY, offlineKeyFor } from './lookbookOfflineStore.js';
 
 test('inferSlot suggests sensible slots', () => {
   assert.equal(inferSlot('Outerwear', 'Corduroy Jacket'), 'outerwear');
@@ -82,4 +82,16 @@ test('offline store reports when browser storage is unavailable', () => {
   assert.equal(store.available, false);
   assert.deepEqual(store.list(), []);
   assert.throws(() => store.create({ name: 'x', items: [{ listingId: '1', slot: 'top' }] }, new Map([['1', {}]])), /unavailable/);
+});
+
+test('offline store keeps each signed-in user separate', () => {
+  const storage = memoryStorage();
+  const garments = new Map([['1', { title: 'Jacket' }]]);
+  const mehedi = createOfflineLookbookStore(storage, 'Mehedi@ReWear.edu');
+  const zerin = createOfflineLookbookStore(storage, 'zerin@rewear.edu');
+  mehedi.create({ name: 'Mine', items: [{ listingId: '1', slot: 'top' }] }, garments);
+  assert.equal(mehedi.list().length, 1);
+  assert.equal(zerin.list().length, 0);
+  assert.equal(createOfflineLookbookStore(storage).list().length, 0, 'signed-out list is separate too');
+  assert.ok(storage.raw.has(offlineKeyFor('mehedi@rewear.edu')), 'owner is matched without regard to case');
 });

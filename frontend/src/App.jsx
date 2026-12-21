@@ -1,5 +1,5 @@
 import Member4Hub from './components/Member4Hub';
-import React, { useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ShoppingBag,
   RefreshCw,
@@ -44,6 +44,17 @@ import MarketplaceFilterPanel from './components/MarketplaceFilterPanel';
 import { useMarketplaceSearch } from './hooks/useMarketplaceSearch';
 // Member 2: Outfit Builder & Digital Lookbook
 import OutfitBuilderModal from './components/OutfitBuilderModal';
+// Member 2: Personalized Feed, Wishlist & Alerts
+import DiscoveryFeed from './components/DiscoveryFeed';
+import AiSearchPanel from './components/AiSearchPanel';
+import { useAiSearch } from './hooks/useAiSearch';
+import { aiFiltersToPanel, MAX_QUERY_LENGTH } from './discovery/aiSearchModel';
+import WishlistModal from './components/WishlistModal';
+import NoticeToast from './components/NoticeToast';
+import { useWishlist } from './hooks/useWishlist';
+import { useDiscoveryFeed } from './hooks/useDiscoveryFeed';
+import { adaptBackendListing, withLiveValues } from './discovery/listingIdMap';
+import { deleteBackendListing, updateBackendListingPrices } from './services/listingService';
 
 export default function App() {
   const [isMember4Open, setIsMember4Open] = useState(false);
@@ -52,7 +63,11 @@ export default function App() {
   // Navigation / Filter State
   const [activeMode, setActiveMode] = useState('all'); // 'all', 'buy', 'swap', 'rent'
   const [searchQuery, setSearchQuery] = useState('');
-  const [wishlistCount, setWishlistCount] = useState(3);
+  // Member 2: wishlist window ('saved' | 'alerts' | null), bottom message, and a counter that
+  // makes the search, feed and wishlist load again after listings changed
+  const [wishlistTab, setWishlistTab] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [catalogVersion, setCatalogVersion] = useState(0);
   
   // Auth Modal State
   const [isAuthOpen, setIsAuthOpen] = useState(false);
@@ -139,7 +154,6 @@ export default function App() {
       hasDefectDisclosure: true,
       defectNote: "No stains or tears; minor wear on lower inner cuff.",
       likes: 24,
-      isWishlisted: true,
     },
     {
       id: 2,
@@ -165,7 +179,6 @@ export default function App() {
       hasDefectDisclosure: true,
       defectNote: "Flawless, unused gift with original university artisan tag.",
       likes: 38,
-      isWishlisted: false,
     },
     {
       id: 3,
@@ -182,7 +195,7 @@ export default function App() {
       rentalPricePerDay: 300,
       modes: ['buy', 'swap', 'rent'],
       condition: "Good",
-      status: 'RESERVED', // Escrow lock test
+      status: 'ACTIVE', // same as list_3 on the backend
       waterSaved: 3100,
       carbonSaved: 4.1,
       image: "https://images.unsplash.com/photo-1542272604-780c96856592?auto=format&fit=crop&q=80&w=600",
@@ -192,7 +205,6 @@ export default function App() {
       hasDefectDisclosure: true,
       defectNote: "Slight natural fade on left knee; all seams reinforced.",
       likes: 19,
-      isWishlisted: false,
     },
     {
       id: 4,
@@ -219,7 +231,6 @@ export default function App() {
       hasDefectDisclosure: true,
       defectNote: "Dry-cleaned twice; zero pilling or loose threads.",
       likes: 42,
-      isWishlisted: true,
     }
   ];
 
@@ -252,27 +263,95 @@ export default function App() {
       hasDefectDisclosure: !!newListing.defectDisclosure,
       defectNote: newListing.defectDisclosure || "Verified clean by seller.",
       likes: 0,
-      isWishlisted: false,
     };
     setListings(prev => [formatted, ...prev]);
+    setCatalogVersion(v => v + 1);
   };
 
   const handleListingUpdated = (updatedListing) => {
     setListings(prev => prev.map(item => item.id === updatedListing.id ? { ...item, ...updatedListing } : item));
+    setCatalogVersion(v => v + 1);
   };
 
-  const handleListingDeleted = (listingId) => {
+  const handleListingDeleted = async (listingId) => {
+    const backendId = marketplaceSearch.backendIdFor(listings.find(item => item.id === listingId));
+    try {
+      if (backendId) await deleteBackendListing(backendId);
+    } catch (err) {
+      setNotice({ tone: 'error', text: err.message });
+      return;
+    }
     setListings(prev => prev.filter(item => item.id !== listingId));
+    setCatalogVersion(v => v + 1);
+  };
+
+  // Throws when the server refuses, so the price editor can show why.
+  const handleListingPriceChange = async (item, prices) => {
+    const backendId = marketplaceSearch.backendIdFor(item);
+    const saved = backendId && await updateBackendListingPrices(backendId, prices);
+    handleListingUpdated(withLiveValues(item, saved || { ...item, ...prices }));
   };
 
   // Member 2: backend multi-filter search (keyword + mode reuse the existing header/mode state)
-  const marketplaceSearch = useMarketplaceSearch({ listings, keyword: searchQuery, mode: activeMode });
+  const marketplaceSearch = useMarketplaceSearch({ listings, keyword: searchQuery, mode: activeMode, refreshKey: catalogVersion });
   const filteredListings = marketplaceSearch.items;
   const clearMarketplaceFilters = () => {
     marketplaceSearch.resetFilters();
     setSearchQuery('');
     setActiveMode('all');
   };
+
+  // Member 2 - Feature 7: AI Visual & Natural-Language Search
+  const aiSearch = useAiSearch({ refreshKey: catalogVersion });
+  const headerPhotoInput = useRef(null);
+  const scrollToSection = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const runAiSearch = (text) => {
+    if (aiSearch.submit(text)) scrollToSection('ai-search');
+  };
+  const searchByPhoto = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    aiSearch.addPhoto(file);
+    scrollToSection('ai-search');
+  };
+  // Hand the AI's understanding to the marketplace filters (Feature 6) for refining by hand.
+  const refineWithFilters = (filters) => {
+    const panel = aiFiltersToPanel(filters);
+    marketplaceSearch.setFilters(panel.filters);
+    setActiveMode(panel.mode);
+    setSearchQuery('');
+    scrollToSection('listings-grid');
+  };
+
+  // Member 2: Wishlist & Alerts and Personalized Feed, per demonstration login
+  const shopper = currentUser?.email?.trim().toLowerCase() || null;
+  const showNotice = useCallback((next) => {
+    setNotice(next);
+    // An alert means a listing changed on the server: show the new price everywhere.
+    if (next.tone === 'alert') setCatalogVersion(v => v + 1);
+  }, []);
+  const closeNotice = useCallback(() => setNotice(null), []);
+  const closeWishlist = useCallback(() => setWishlistTab(null), []);
+  const wishlist = useWishlist({ user: shopper, refreshKey: catalogVersion, onNotice: showNotice });
+  const feed = useDiscoveryFeed({ user: shopper, refreshKey: catalogVersion, onNotice: showNotice });
+
+  const openSignIn = () => { setAuthMode('login'); setIsAuthOpen(true); };
+  const openWishlist = (tab) => (shopper ? setWishlistTab(tab) : openSignIn());
+  const toggleWishlist = async (listingId, title) => {
+    if (!shopper) { openSignIn(); return; }
+    if (!listingId) {
+      showNotice({ tone: 'error', text: `"${title}" could not be found on the server, so it cannot be saved.` });
+      return;
+    }
+    if (await wishlist.toggle(listingId)) feed.markStale();
+  };
+  // Opening a garment from a card also teaches the feed what this shopper likes.
+  const buyCard = (item) => { feed.track(marketplaceSearch.backendIdFor(item), 'checkout'); handleOpenCheckout(item); };
+  const swapCard = (item) => { feed.track(marketplaceSearch.backendIdFor(item), 'swap'); handleOpenSwapStudio(item); };
+  const outfitCard = (item) => { feed.track(marketplaceSearch.backendIdFor(item), 'outfit'); setOutfitBuilder({ open: true, seed: item }); };
+  // The feed and wishlist hold backend listings; the checkout, swap and outfit windows use cards.
+  const withCard = (open) => (listing) => { closeWishlist(); open(adaptBackendListing(listing)); };
 
   // Handle Mock Login
   const handleAuthSubmit = (e) => {
@@ -355,6 +434,8 @@ export default function App() {
         </button>
       </div>
       <OutfitBuilderModal
+        key={`lookbooks:${shopper || 'guest'}`}
+        user={shopper}
         isOpen={outfitBuilder.open}
         seedItem={outfitBuilder.seed}
         frontendListings={listings}
@@ -396,24 +477,32 @@ export default function App() {
           </div>
 
           {/* Search Bar with AI Visual Input Trigger */}
-          <div className="flex-1 max-w-lg hidden lg:block">
-            <div className="relative flex items-center">
+          <div className="flex-1 max-w-lg hidden xl:block">
+            <form
+              className="relative flex items-center"
+              onSubmit={(e) => { e.preventDefault(); runAiSearch(); }}
+            >
               <Search className="w-4 h-4 text-[#A94F2C] absolute left-3.5 pointer-events-none" />
               <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Describe your style (e.g., 'black oversized jacket under ৳2,000') or search..."
-                className="w-full pl-10 pr-24 py-2.5 rounded-full bg-white border border-[#E9C7B7] text-sm text-[#38302F] placeholder-[#38302F]/50 focus:outline-none focus:ring-2 focus:ring-[#A94F2C] focus:border-transparent transition-all shadow-2xs"
+                type="search"
+                value={aiSearch.draft}
+                maxLength={MAX_QUERY_LENGTH}
+                onChange={(e) => aiSearch.setDraft(e.target.value)}
+                aria-label="AI style search: describe what you are looking for, then press Enter"
+                placeholder="Describe it: black jacket under ৳2000"
+                className="w-full pl-10 pr-10 py-2.5 rounded-full bg-white border border-[#E9C7B7] text-sm text-[#38302F] placeholder-[#38302F]/50 focus:outline-none focus:ring-2 focus:ring-[#A94F2C] focus:border-transparent transition-all shadow-2xs"
               />
-              <button 
-                title="AI Visual Search: Upload photo or moodboard"
-                className="absolute right-2 px-3 py-1 bg-[#FFF5EB] hover:bg-[#E9C7B7]/50 text-[#542747] border border-[#E9C7B7] rounded-full text-xs font-semibold flex items-center gap-1 transition-colors"
+              <input ref={headerPhotoInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={searchByPhoto} aria-hidden="true" tabIndex={-1} />
+              <button
+                type="button"
+                onClick={() => headerPhotoInput.current?.click()}
+                aria-label="AI Visual Search: search with a photo of a garment"
+                title="AI Visual Search: search with a photo of a garment"
+                className="absolute right-1.5 p-1.5 bg-[#FFF5EB] hover:bg-[#E9C7B7]/50 text-[#542747] border border-[#E9C7B7] rounded-full transition-colors"
               >
                 <Camera className="w-3.5 h-3.5 text-[#A94F2C]" />
-                <span>AI Visual</span>
               </button>
-            </div>
+            </form>
           </div>
 
           {/* Action Navigation */}
@@ -445,15 +534,23 @@ export default function App() {
               )}
             </button>
 
-            {/* Wishlist Pill */}
+            {/* Member 2: Wishlist and alerts */}
             <button
-              onClick={() => alert(`Your Wishlist contains ${wishlistCount} saved garments.`)}
+              onClick={() => openWishlist(wishlist.unreadCount > 0 ? 'alerts' : 'saved')}
+              aria-label={`Wishlist, ${wishlist.items.length} saved, ${wishlist.unreadCount} new alerts`}
+              title="My wishlist"
               className="relative p-2.5 rounded-full hover:bg-[#E9C7B7]/40 text-[#542747] transition-colors"
             >
               <Heart className="w-5 h-5 text-[#542747]" />
-              {wishlistCount > 0 && (
-                <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#A94F2C] text-white text-[10px] font-bold flex items-center justify-center">
-                  {wishlistCount}
+              {wishlist.items.length > 0 && (
+                <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-[#A94F2C] text-white text-[10px] font-bold flex items-center justify-center">
+                  {wishlist.items.length}
+                </span>
+              )}
+              {/* New price and availability alerts; clicking the heart then opens them. */}
+              {wishlist.unreadCount > 0 && (
+                <span className="absolute bottom-1 right-1 min-w-4 h-4 px-1 rounded-full bg-red-700 text-white text-[10px] font-bold flex items-center justify-center">
+                  {wishlist.unreadCount}
                 </span>
               )}
             </button>
@@ -492,7 +589,7 @@ export default function App() {
               </div>
             ) : (
               <button
-                onClick={() => { setAuthMode('login'); setIsAuthOpen(true); }}
+                onClick={openSignIn}
                 className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#542747] hover:bg-[#A94F2C] text-[#FFF5EB] font-semibold text-xs sm:text-sm transition-all shadow-sm"
               >
                 <LogIn className="w-3.5 h-3.5" />
@@ -806,14 +903,21 @@ export default function App() {
                   <span className="text-xs font-bold text-[#A94F2C] uppercase tracking-wider">Buyer Discovery</span>
                   <h3 className="text-xl font-bold text-[#542747]">Semantic & Natural Language Style Finder</h3>
                   <p className="text-xs sm:text-sm text-[#38302F]/80">
-                    Buyers query in plain English. Vector search matches style intent and applies budget filters.
+                    Buyers describe what they want in plain English or upload a photo. Google Gemini (or ReWear's built-in parser when AI is off) turns it into garment, colour, style and budget, and ReWear ranks every garment and explains each match.
                   </p>
+                  <button
+                    type="button"
+                    onClick={() => runAiSearch('black oversized vintage jacket under 2k')}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#542747] px-3 py-2 text-xs font-bold text-white hover:bg-[#A94F2C]"
+                  >
+                    <Search className="w-3.5 h-3.5" /> Try this search
+                  </button>
                 </div>
                 <div className="bg-white p-4 rounded-xl border border-[#E9C7B7] shadow-sm">
                   <div className="text-xs font-bold text-[#542747] mb-2">Natural Language Query Processing:</div>
                   <div className="bg-[#FFF5EB] p-3 rounded-lg text-xs space-y-1 font-mono text-[#38302F]">
                     <div><strong>Input:</strong> "black oversized vintage jacket under 2k"</div>
-                    <div><strong>Extracted:</strong> [Color: Black, Fit: Oversized, MaxPrice: 2000]</div>
+                    <div><strong>Understood:</strong> [Jacket, Black, Oversized, Vintage, Under ৳2,000]</div>
                   </div>
                 </div>
               </div>
@@ -875,8 +979,32 @@ export default function App() {
         </div>
       </section>
 
+      {/* Member 2: AI Visual & Natural-Language Search */}
+      <AiSearchPanel
+        search={aiSearch}
+        wishlist={wishlist}
+        onToggleSave={(listing) => toggleWishlist(listing.id, listing.title)}
+        onBuy={withCard(buyCard)}
+        onSwap={withCard(swapCard)}
+        onOutfit={withCard(outfitCard)}
+        onRefine={refineWithFilters}
+      />
+
+      {/* Member 2: Personalized Fashion Discovery Feed */}
+      <DiscoveryFeed
+        key={shopper ?? 'signed-out'}
+        feed={feed}
+        wishlist={wishlist}
+        shopperName={shopper ? currentUser.name : null}
+        onToggleSave={(listing) => toggleWishlist(listing.id, listing.title)}
+        onBuy={withCard(buyCard)}
+        onSwap={withCard(swapCard)}
+        onOutfit={withCard(outfitCard)}
+        onSignIn={openSignIn}
+      />
+
       {/* 5. FEATURED MARKETPLACE LISTINGS */}
-      <section id="listings-grid" className="py-14 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+      <section id="listings-grid" className="scroll-mt-28 py-14 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
           <div>
             <div className="text-xs font-bold text-[#A94F2C] uppercase tracking-wider">
@@ -904,7 +1032,10 @@ export default function App() {
 
         {/* Listings Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {filteredListings.map((item) => (
+          {filteredListings.map((item) => {
+            const listingId = marketplaceSearch.backendIdFor(item);
+            const isSaved = wishlist.isSaved(listingId);
+            return (
             <div
               key={item.id}
               className="group bg-white rounded-2xl overflow-hidden border border-[#E9C7B7] shadow-xs hover:shadow-xl transition-all duration-300 flex flex-col"
@@ -941,10 +1072,13 @@ export default function App() {
 
                 {/* Wishlist Heart Button */}
                 <button
-                  onClick={() => setWishlistCount(c => item.isWishlisted ? c - 1 : c + 1)}
+                  onClick={() => toggleWishlist(listingId, item.title)}
+                  disabled={wishlist.isPending(listingId)}
+                  aria-pressed={isSaved}
+                  aria-label={isSaved ? `Remove ${item.title} from wishlist` : `Save ${item.title} to wishlist`}
                   className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 backdrop-blur-xs flex items-center justify-center text-[#542747] hover:text-[#A94F2C] transition-colors shadow-xs"
                 >
-                  <Heart className={`w-4 h-4 ${item.isWishlisted ? 'fill-[#A94F2C] text-[#A94F2C]' : ''}`} />
+                  <Heart className={`w-4 h-4 ${isSaved ? 'fill-[#A94F2C] text-[#A94F2C]' : ''}`} />
                 </button>
 
                 {/* Environmental Impact Tag */}
@@ -1017,7 +1151,7 @@ export default function App() {
                 ) : (
                   <div className="grid grid-cols-2 gap-2 pt-1">
                     <button
-                      onClick={() => handleOpenCheckout(item)}
+                      onClick={() => buyCard(item)}
                       className="py-2 px-2 bg-[#542747] hover:bg-[#A94F2C] text-white rounded-lg font-bold text-[11px] transition-colors flex items-center justify-center gap-1 shadow-2xs"
                       title="Pay with Stripe Card or Swap Credits"
                     >
@@ -1026,7 +1160,7 @@ export default function App() {
                     </button>
 
                     <button
-                      onClick={() => handleOpenSwapStudio(item)}
+                      onClick={() => swapCard(item)}
                       className="py-2 px-2 bg-white hover:bg-[#E9C7B7]/40 text-[#542747] border border-[#E9C7B7] rounded-lg font-bold text-[11px] transition-colors flex items-center justify-center gap-1"
                       title="Trade with AI Compatibility Matchmaker"
                     >
@@ -1039,7 +1173,7 @@ export default function App() {
                 {/* Member 2: add this garment to an outfit / lookbook */}
                 <button
                   type="button"
-                  onClick={() => setOutfitBuilder({ open: true, seed: item })}
+                  onClick={() => outfitCard(item)}
                   className="w-full py-1.5 bg-[#FFF5EB] hover:bg-[#E9C7B7]/50 text-[#542747] border border-[#E9C7B7] rounded-lg font-bold text-[11px] transition-colors flex items-center justify-center gap-1"
                 >
                   <Layers className="w-3 h-3 text-[#A94F2C]" />
@@ -1047,7 +1181,8 @@ export default function App() {
                 </button>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 
@@ -1220,7 +1355,23 @@ export default function App() {
         onListingCreated={handleListingCreated}
         onListingUpdated={handleListingUpdated}
         onListingDeleted={handleListingDeleted}
+        onListingPriceChange={handleListingPriceChange}
+        backendIdFor={marketplaceSearch.backendIdFor}
       />
+
+      {/* Member 2: Wishlist & alerts window, and messages */}
+      {wishlistTab && shopper && (
+        <WishlistModal
+          wishlist={wishlist}
+          initialTab={wishlistTab}
+          onClose={closeWishlist}
+          onBuy={withCard(buyCard)}
+          onSwap={withCard(swapCard)}
+          onOutfit={withCard(outfitCard)}
+          onNotice={showNotice}
+        />
+      )}
+      <NoticeToast notice={notice} onClose={closeNotice} />
 
       {/* 12. AUTHENTICATION & LOGIN MODAL */}
       {isAuthOpen && (

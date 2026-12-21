@@ -16,6 +16,7 @@ import {
   PlayCircle,
   Trash2,
 } from 'lucide-react';
+import InventoryPriceEditor from './InventoryPriceEditor';
 import { requestAiCopilotDraft, createBackendListing, updateBackendListingStatus } from '../services/listingService';
 
 // Pre-set sample garments for easy instant demonstration
@@ -58,6 +59,8 @@ export default function SellerStudioModal({
   onListingCreated,
   onListingUpdated,
   onListingDeleted,
+  onListingPriceChange,
+  backendIdFor,
 }) {
   // Main Tab: 'create' (Listing Copilot) or 'inventory' (Inventory Management)
   const [activeTab, setActiveTab] = useState('create');
@@ -179,8 +182,10 @@ export default function SellerStudioModal({
 
   // Status transitions for Inventory Management
   const handleStatusChange = async (itemId, nextStatus, label) => {
-    await updateBackendListingStatus(itemId, nextStatus, label);
-    onListingUpdated(itemId, nextStatus);
+    // Demo cards have their own IDs (1-4), so look up the ID the server uses.
+    const backendId = backendIdFor(listings.find((l) => l.id === itemId)) ?? itemId;
+    await updateBackendListingStatus(backendId, nextStatus, label);
+    onListingUpdated({ id: itemId, status: nextStatus });
   };
 
   // Filter seller's listings for inventory tab
@@ -798,7 +803,8 @@ export default function SellerStudioModal({
                         </div>
 
                         {/* Inventory Actions */}
-                        <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+                          {!isSold && <InventoryPriceEditor item={item} onSave={(prices) => onListingPriceChange(item, prices)} />}
                           {isDraft && (
                             <button
                               onClick={() => handleStatusChange(item.id, 'ACTIVE', 'Published by seller')}

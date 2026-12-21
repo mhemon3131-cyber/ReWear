@@ -2,18 +2,18 @@ import { BadRequestException, Inject, Injectable, NotFoundException, OnModuleDes
 import { randomUUID } from 'node:crypto';
 import { ListingEntity } from '../../listings/entities/listing.entity';
 import { SaveLookbookDto } from '../dto/save-lookbook.dto';
+import { Availability, availabilityOf } from '../entities/availability';
 import { GarmentSnapshot, LookbookItemRecord, LookbookRecord, LookbookWrite } from '../entities/outfit-lookbook.entity';
 import { LOOKBOOK_REPOSITORY, LookbookRepository } from '../lookbooks/lookbook.repository';
 import { LookbookIdentityService } from '../lookbooks/lookbook-identity.service';
 import { MarketplaceSearchService } from './marketplace-search.service';
 
 // Member 2 - Feature 10: Outfit Builder & Digital Lookbook.
+// Each lookbook belongs to the signed-in demonstration login (see LookbookIdentityService).
 // Sustainability / eco-impact figures are intentionally NOT computed here (Member 4's domain).
 
 /** Statuses a garment may have when it is newly added to a lookbook. */
 const ADDABLE_STATUSES = ['ACTIVE', 'RESERVED'];
-
-export type Availability = 'available' | 'reserved' | 'unavailable' | 'missing';
 
 const num = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? n : null);
 
@@ -30,13 +30,6 @@ export function snapshotOf(l: ListingEntity): GarmentSnapshot {
     swapCredits: num(l.swapCredits),
     capturedAt: new Date().toISOString(),
   };
-}
-
-function availabilityOf(l: ListingEntity | undefined): Availability {
-  if (!l) return 'missing';
-  if (l.status === 'ACTIVE') return 'available';
-  if (l.status === 'RESERVED') return 'reserved';
-  return 'unavailable';
 }
 
 /** Three separate totals: unlike units are never added together. Only available garments count. */
@@ -82,7 +75,7 @@ export class LookbookService implements OnModuleDestroy {
     return { mode: this.repo.mode, persistent: this.repo.persistent };
   }
 
-  async status() {
+  async status(userHeader?: string) {
     let ready = false;
     let message: string;
     try {
@@ -96,7 +89,7 @@ export class LookbookService implements OnModuleDestroy {
     }
     return {
       storage: { ...this.storageTag(), persistent: this.repo.persistent && ready, ready, message },
-      identity: this.identity.describe(),
+      identity: this.identity.describe(userHeader),
     };
   }
 
@@ -157,22 +150,22 @@ export class LookbookService implements OnModuleDestroy {
     return { name: dto.name, occasion: dto.occasion ?? null, notes: dto.notes ?? null, items };
   }
 
-  async list() {
-    const owner = this.identity.resolveOwner();
+  async list(userHeader: string | undefined) {
+    const owner = this.identity.resolveUser(userHeader);
     const records = await this.repo.list(owner);
     const live = await this.liveListings();
     return { storage: this.storageTag(), lookbooks: records.map((r) => this.present(r, live)) };
   }
 
-  async get(id: string) {
-    const owner = this.identity.resolveOwner();
+  async get(userHeader: string | undefined, id: string) {
+    const owner = this.identity.resolveUser(userHeader);
     const record = await this.repo.get(owner, id);
     if (!record) throw new NotFoundException('Lookbook not found.');
     return { storage: this.storageTag(), lookbook: this.present(record, await this.liveListings()) };
   }
 
-  async create(dto: SaveLookbookDto) {
-    const owner = this.identity.resolveOwner();
+  async create(userHeader: string | undefined, dto: SaveLookbookDto) {
+    const owner = this.identity.resolveUser(userHeader);
     await this.repo.ensureReady();
     const write = await this.buildWrite(dto);
     const now = new Date();
@@ -180,8 +173,8 @@ export class LookbookService implements OnModuleDestroy {
     return { storage: this.storageTag(), lookbook: this.present(saved, await this.liveListings()) };
   }
 
-  async update(id: string, dto: SaveLookbookDto) {
-    const owner = this.identity.resolveOwner();
+  async update(userHeader: string | undefined, id: string, dto: SaveLookbookDto) {
+    const owner = this.identity.resolveUser(userHeader);
     const existing = await this.repo.get(owner, id);
     if (!existing) throw new NotFoundException('Lookbook not found.');
     const write = await this.buildWrite(dto, existing);
@@ -190,8 +183,8 @@ export class LookbookService implements OnModuleDestroy {
     return { storage: this.storageTag(), lookbook: this.present(saved, await this.liveListings()) };
   }
 
-  async remove(id: string) {
-    const owner = this.identity.resolveOwner();
+  async remove(userHeader: string | undefined, id: string) {
+    const owner = this.identity.resolveUser(userHeader);
     const deleted = await this.repo.delete(owner, id);
     if (!deleted) throw new NotFoundException('Lookbook not found.');
     return { storage: this.storageTag(), deleted: true, id };

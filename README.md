@@ -57,9 +57,17 @@ Open [http://localhost:5173](http://localhost:5173) in your browser.
 ```bash
 cd backend
 npm install
+cp .env.example .env      # Windows PowerShell: copy .env.example .env
 npm run start:dev
 ```
-Backend API will be accessible at [http://localhost:5000/api/v1](http://localhost:5000/api/v1).
+The example settings keep lookbooks, wishlists and the personalized feed in memory, so they are lost when the backend restarts. To save them in PostgreSQL, set `M2_LOOKBOOK_STORAGE=postgres` and `DATABASE_URL` in `.env`, then run `node scripts/member2-migrate.js`.
+
+Backend API will be accessible at [http://localhost:5001/api/v1](http://localhost:5001/api/v1).
+
+AI search (Feature 7) works without any key: ReWear's built-in parser reads the request and photos are matched by their colours. To let Google Gemini read requests and recognise garments in photos, add `GEMINI_API_KEY=<key from Google AI Studio>` to `backend/.env` (and optionally `GEMINI_MODEL`). The key stays on the server.
+
+### External services
+- **Google Gemini API** (optional): turns AI search requests and photos into search filters (Member 2) and answers the AI Circular Fashion Coach (Member 4). ReWear ranks the garments itself; without a key, both features use built-in fallback logic.
 
 ---
 
