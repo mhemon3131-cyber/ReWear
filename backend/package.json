@@ -9,6 +9,7 @@
     "start:dev": "nest start --watch",
     "start:prod": "node dist/main",
     "member4:migrate": "node scripts/member4-migrate.js",
+    "db:migrate": "node scripts/database-migrate.js",
     "test:member4": "node test-member4.js"
   },
   "dependencies": {

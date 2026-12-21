@@ -1,9 +1,13 @@
 ﻿import { Injectable, BadRequestException, NotFoundException, ConflictException } from '@nestjs/common';
 import { SwapOfferEntity, SwapOfferStatus, CompatibilityBreakdown } from '../entities/swap-offer.entity';
 import { CreateSwapOfferDto, CounterSwapOfferDto } from '../dto/swap-offer.dto';
+import { PostgresStateStore } from '../../../database/postgres-state.store';
 
 @Injectable()
 export class SwapMatchmakerService {
+  private loaded = false;
+  constructor(private readonly state?: PostgresStateStore) {}
+
   // Active swap offers ledger with Escrow tracking
   private swapOffers: SwapOfferEntity[] = [
     {
@@ -57,6 +61,14 @@ export class SwapMatchmakerService {
       updatedAt: new Date(),
     },
   ];
+
+  private async ensureLoaded() {
+    if (this.loaded) return;
+    if (!this.state) { this.loaded = true; return; }
+    this.swapOffers = await this.state.load('swap_offers', this.swapOffers);
+    this.loaded = true;
+  }
+  private async persist() { if (this.state) await this.state.save('swap_offers', this.swapOffers); }
 
   // Track escrow-locked item IDs to prevent conflicting double-swaps
   private getEscrowLockedItemIds(excludeOfferId?: string): Set<string> {
@@ -213,6 +225,7 @@ export class SwapMatchmakerService {
 
   // 3. Create Swap Offer (validates neither item is already locked in escrow)
   async createSwapOffer(dto: CreateSwapOfferDto): Promise<SwapOfferEntity> {
+    await this.ensureLoaded();
     const lockedIds = this.getEscrowLockedItemIds();
     if (lockedIds.has(String(dto.initiatorItem?.id))) {
       throw new ConflictException(`Your item "${dto.initiatorItem.title}" is already locked in another active swap escrow.`);
@@ -246,11 +259,13 @@ export class SwapMatchmakerService {
     };
 
     this.swapOffers.unshift(newOffer);
+    await this.persist();
     return newOffer;
   }
 
   // 4. Accept Offer & Trigger ESCROW LOCK (prevents conflicting swaps)
   async acceptSwapOffer(offerId: string): Promise<{ success: boolean; message: string; offer: SwapOfferEntity }> {
+    await this.ensureLoaded();
     const offer = this.swapOffers.find((o) => o.id === offerId || o.offerNumber === offerId);
     if (!offer) throw new NotFoundException(`Swap offer ${offerId} not found.`);
 
@@ -276,6 +291,7 @@ export class SwapMatchmakerService {
     offer.isEscrowProtected = true;
     offer.escrowLockedAt = new Date();
     offer.updatedAt = new Date();
+    await this.persist();
 
     return {
       success: true,
@@ -286,6 +302,7 @@ export class SwapMatchmakerService {
 
   // 5. Counter-Offer
   async counterSwapOffer(offerId: string, dto: CounterSwapOfferDto): Promise<{ success: boolean; offer: SwapOfferEntity }> {
+    await this.ensureLoaded();
     const offer = this.swapOffers.find((o) => o.id === offerId || o.offerNumber === offerId);
     if (!offer) throw new NotFoundException(`Swap offer ${offerId} not found.`);
 
@@ -298,12 +315,14 @@ export class SwapMatchmakerService {
     offer.creditAdjustment = dto.counterCreditAdjustment;
     offer.negotiationMessage = dto.counterMessage;
     offer.updatedAt = new Date();
+    await this.persist();
 
     return { success: true, offer };
   }
 
   // 6. Complete Escrow Swap (releases lock after campus exchange)
   async completeSwapOffer(offerId: string): Promise<{ success: boolean; message: string; offer: SwapOfferEntity }> {
+    await this.ensureLoaded();
     const offer = this.swapOffers.find((o) => o.id === offerId || o.offerNumber === offerId);
     if (!offer) throw new NotFoundException(`Swap offer ${offerId} not found.`);
     if (offer.status !== SwapOfferStatus.ESCROW_LOCKED) {
@@ -312,6 +331,7 @@ export class SwapMatchmakerService {
     offer.status = SwapOfferStatus.COMPLETED;
     offer.isEscrowProtected = false;
     offer.updatedAt = new Date();
+    await this.persist();
     return {
       success: true,
       message: `Swap ${offer.offerNumber} completed! Escrow locks have been released.`,
@@ -321,18 +341,21 @@ export class SwapMatchmakerService {
 
   // 7. Reject Offer
   async rejectSwapOffer(offerId: string): Promise<{ success: boolean; offer: SwapOfferEntity }> {
+    await this.ensureLoaded();
     const offer = this.swapOffers.find((o) => o.id === offerId || o.offerNumber === offerId);
     if (!offer) throw new NotFoundException(`Swap offer ${offerId} not found.`);
 
     offer.status = SwapOfferStatus.REJECTED;
     offer.isEscrowProtected = false;
     offer.updatedAt = new Date();
+    await this.persist();
 
     return { success: true, offer };
   }
 
   // 8. Get All Swap Offers
   async getAllOffers(): Promise<SwapOfferEntity[]> {
+    await this.ensureLoaded();
     return this.swapOffers;
   }
 }

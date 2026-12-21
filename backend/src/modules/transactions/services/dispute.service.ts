@@ -5,9 +5,13 @@ import {
   DisputeStatus,
 } from '../entities/dispute.entity';
 import { CreateDisputeDto, ResolveDisputeDto, SubmitEvidenceDto } from '../dto/dispute.dto';
+import { PostgresStateStore } from '../../../database/postgres-state.store';
 
 @Injectable()
 export class DisputeService {
+  private loaded = false;
+  constructor(private readonly state?: PostgresStateStore) {}
+
   private disputes: DisputeEntity[] = [
     {
       id: 'dsp_seed_01',
@@ -48,20 +52,31 @@ export class DisputeService {
     },
   ];
 
-  getAllDisputes(status?: string): DisputeEntity[] {
+  private async ensureLoaded() {
+    if (this.loaded) return;
+    if (!this.state) { this.loaded = true; return; }
+    this.disputes = await this.state.load('disputes', this.disputes);
+    this.loaded = true;
+  }
+  private async persist() { if (this.state) await this.state.save('disputes', this.disputes); }
+
+  async getAllDisputes(status?: string): Promise<DisputeEntity[]> {
+    await this.ensureLoaded();
     if (status) {
       return this.disputes.filter((d) => d.status === status);
     }
     return this.disputes;
   }
 
-  getDisputeById(id: string): DisputeEntity {
+  async getDisputeById(id: string): Promise<DisputeEntity> {
+    await this.ensureLoaded();
     const found = this.disputes.find((d) => d.id === id || d.caseNumber === id);
     if (!found) throw new NotFoundException(`Dispute case ${id} not found.`);
     return found;
   }
 
-  createDispute(dto: CreateDisputeDto): DisputeEntity {
+  async createDispute(dto: CreateDisputeDto): Promise<DisputeEntity> {
+    await this.ensureLoaded();
     if (!Object.values(DisputeCategory).includes(dto.category)) {
       throw new BadRequestException(`Unsupported dispute category: ${dto.category}`);
     }
@@ -88,11 +103,12 @@ export class DisputeService {
     };
 
     this.disputes.unshift(dispute);
+    await this.persist();
     return dispute;
   }
 
-  submitEvidence(id: string, dto: SubmitEvidenceDto): DisputeEntity {
-    const dispute = this.getDisputeById(id);
+  async submitEvidence(id: string, dto: SubmitEvidenceDto): Promise<DisputeEntity> {
+    const dispute = await this.getDisputeById(id);
     if (
       dispute.status === DisputeStatus.CLOSED ||
       dispute.status === DisputeStatus.RESOLVED_REFUND ||
@@ -116,19 +132,21 @@ export class DisputeService {
       dispute.status = DisputeStatus.UNDER_REVIEW;
     }
     dispute.updatedAt = new Date();
+    await this.persist();
     return dispute;
   }
 
-  markUnderReview(id: string, adminNotes?: string): DisputeEntity {
-    const dispute = this.getDisputeById(id);
+  async markUnderReview(id: string, adminNotes?: string): Promise<DisputeEntity> {
+    const dispute = await this.getDisputeById(id);
     dispute.status = DisputeStatus.UNDER_REVIEW;
     if (adminNotes) dispute.adminNotes = adminNotes;
     dispute.updatedAt = new Date();
+    await this.persist();
     return dispute;
   }
 
-  resolveDispute(id: string, dto: ResolveDisputeDto): DisputeEntity {
-    const dispute = this.getDisputeById(id);
+  async resolveDispute(id: string, dto: ResolveDisputeDto): Promise<DisputeEntity> {
+    const dispute = await this.getDisputeById(id);
     if (dto.refundAmountBDT > dispute.transactionAmountBDT && dispute.transactionAmountBDT > 0) {
       throw new BadRequestException(
         `Refund amount (৳${dto.refundAmountBDT}) cannot exceed the transaction amount (৳${dispute.transactionAmountBDT}).`,
@@ -152,6 +170,7 @@ export class DisputeService {
     dispute.resolvedBy = dto.resolvedBy || 'ReWear Trust & Safety Admin';
     dispute.resolvedAt = new Date();
     dispute.updatedAt = new Date();
+    await this.persist();
     return dispute;
   }
 }

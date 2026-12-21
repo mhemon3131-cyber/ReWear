@@ -1,8 +1,10 @@
 ﻿import { Injectable } from '@nestjs/common';
 import { UserEntity } from './entities/user.entity';
+import { PostgresStateStore } from '../../database/postgres-state.store';
 
 @Injectable()
 export class UsersService {
+  constructor(private readonly state?: PostgresStateStore) {}
   private users: UserEntity[] = [
     {
       id: 'usr_01',
@@ -17,6 +19,7 @@ export class UsersService {
   ];
 
   async getProfile(email: string): Promise<UserEntity | null> {
-    return this.users.find(u => u.email === email) || this.users[0];
+    const users = this.state ? await this.state.load('users', this.users) : this.users;
+    return users.find((user) => user.email.toLowerCase() === email.toLowerCase()) || null;
   }
 }

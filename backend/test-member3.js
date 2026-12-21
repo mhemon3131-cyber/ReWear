@@ -142,7 +142,7 @@ async function runTests() {
   const rental = new RentalService();
   let booking;
   await check('Check availability and compute fee + deposit + late-fee rule', async () => {
-    const avail = rental.checkAvailability('item_r1', '2027-01-10', '2027-01-12', 300, 700);
+    const avail = await rental.checkAvailability('item_r1', '2027-01-10', '2027-01-12', 300, 700);
     assert.strictEqual(avail.available, true);
     assert.strictEqual(avail.totalDays, 3);
     assert.strictEqual(avail.estimatedRentalFee, 900);
@@ -151,7 +151,7 @@ async function runTests() {
   });
 
   await check('Create booking and prevent overlapping bookings', async () => {
-    booking = rental.createBooking({
+    booking = await rental.createBooking({
       listingId: 'item_r1',
       listingTitle: 'Emerald Velvet Blazer',
       renterName: 'Nadia Islam',
@@ -162,9 +162,8 @@ async function runTests() {
       securityDeposit: 700,
     });
     assert.strictEqual(booking.status, 'CONFIRMED');
-    assert.throws(
-      () =>
-        rental.createBooking({
+    await assert.rejects(
+      () => rental.createBooking({
           listingId: 'item_r1',
           listingTitle: 'Emerald Velvet Blazer',
           renterName: 'Other User',
@@ -173,14 +172,14 @@ async function runTests() {
           endDate: '2027-01-15',
           dailyRate: 300,
           securityDeposit: 700,
-        }),
+      }),
       /already booked/i,
     );
   });
 
   await check('Late return deducts late fees and damage from deposit accurately', async () => {
-    rental.activateBooking(booking.id);
-    const returned = rental.confirmReturn(booking.id, {
+    await rental.activateBooking(booking.id);
+    const returned = await rental.confirmReturn(booking.id, {
       actualReturnDate: '2027-01-14', // 2 days late -> 2 * 150 = 300
       inspectionCondition: 'MINOR_WEAR',
       damageDeduction: 100,
@@ -197,7 +196,7 @@ async function runTests() {
   const tracking = new TrackingService();
   let ship;
   await check('Create simulated rental shipment, step milestones, confirm delivery, initiate return', async () => {
-    ship = tracking.createShipment({
+    ship = await tracking.createShipment({
       referenceType: 'RENTAL',
       referenceId: booking.bookingNumber,
       itemTitle: 'Emerald Velvet Blazer',
@@ -210,24 +209,24 @@ async function runTests() {
     assert.strictEqual(ship.isSimulated, true);
     assert.strictEqual(ship.status, 'PICKUP_REQUESTED');
 
-    const stepped = tracking.stepNextStatus(ship.id);
+    const stepped = await tracking.stepNextStatus(ship.id);
     assert.strictEqual(stepped.status, 'PICKED_UP');
 
-    const confirmed = tracking.confirmDelivery(ship.id);
+    const confirmed = await tracking.confirmDelivery(ship.id);
     assert.strictEqual(confirmed.deliveryConfirmedByRecipient, true);
     assert.strictEqual(confirmed.status, 'DELIVERED');
 
-    const retLeg = tracking.initiateRentalReturn(ship.id);
+    const retLeg = await tracking.initiateRentalReturn(ship.id);
     assert.strictEqual(retLeg.type, 'RENTAL_RETURN');
     assert.strictEqual(retLeg.status, 'RETURN_REQUESTED');
-    assert.ok(tracking.getNotifications().length >= 3);
+    assert.ok((await tracking.getNotifications()).length >= 3);
   });
 
   console.log('\n=== Feature 15: Transaction Protection & Dispute Resolution ===');
   const disputes = new DisputeService();
   let dispute;
   await check('Open dispute, attach evidence from both parties, reject excessive refund, resolve', async () => {
-    dispute = disputes.createDispute({
+    dispute = await disputes.createDispute({
       referenceType: 'ORDER',
       referenceId: 'ORD-2026-7777',
       itemTitle: 'Wool Sweater',
@@ -241,29 +240,28 @@ async function runTests() {
     });
     assert.strictEqual(dispute.status, 'OPEN');
 
-    disputes.submitEvidence(dispute.id, {
+    await disputes.submitEvidence(dispute.id, {
       submittedByName: 'Buyer A',
       submittedByRole: 'BUYER',
       description: 'Photo attached of cuff stain.',
     });
-    disputes.submitEvidence(dispute.id, {
+    await disputes.submitEvidence(dispute.id, {
       submittedByName: 'Seller B',
       submittedByRole: 'SELLER',
       description: 'Pre-dispatch photo.',
     });
     assert.strictEqual(dispute.evidence.length, 2);
 
-    assert.throws(
-      () =>
-        disputes.resolveDispute(dispute.id, {
+    await assert.rejects(
+      () => disputes.resolveDispute(dispute.id, {
           remedyType: 'PARTIAL_REFUND',
           refundAmountBDT: 5000,
           resolutionSummary: 'Invalid over-refund',
-        }),
+      }),
       /cannot exceed/i,
     );
 
-    const resolved = disputes.resolveDispute(dispute.id, {
+    const resolved = await disputes.resolveDispute(dispute.id, {
       remedyType: 'PARTIAL_REFUND',
       refundAmountBDT: 300,
       resolutionSummary: 'Partial refund granted for dry cleaning.',
