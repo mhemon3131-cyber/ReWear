@@ -163,4 +163,8 @@ export class CheckoutService {
     if (!order) throw new NotFoundException('Order not found');
     return order;
   }
+
+  async getAllPayments(): Promise<PaymentEntity[]> {
+    return this.payments;
+  }
 }

@@ -1,7 +1,7 @@
 ﻿import React from 'react';
-import { X, Receipt, CheckCircle2, Clock, AlertCircle, ShoppingBag, ArrowRight, Printer } from 'lucide-react';
+import { X, Receipt, CheckCircle2, Clock, AlertCircle, ShoppingBag, ArrowRight, Printer, Truck, ShieldAlert } from 'lucide-react';
 
-export default function OrderHistoryModal({ isOpen, onClose, orders = [], onCancelOrder }) {
+export default function OrderHistoryModal({ isOpen, onClose, orders = [], onCancelOrder, onTrackOrder, onDisputeOrder }) {
   if (!isOpen) return null;
 
   return (
@@ -86,9 +86,9 @@ export default function OrderHistoryModal({ isOpen, onClose, orders = [], onCanc
                   </div>
                 </div>
 
-                {/* Cancellation & Receipt Actions */}
-                <div className="pt-2 border-t border-[#E9C7B7] flex justify-between items-center text-[11px]">
-                  <div>
+                {/* Cancellation, Tracking, Dispute & Receipt Actions */}
+                <div className="pt-2 border-t border-[#E9C7B7] flex flex-wrap justify-between items-center gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-3">
                     {order.orderStatus === 'CONFIRMED' ? (
                       <button
                         type="button"
@@ -100,16 +100,40 @@ export default function OrderHistoryModal({ isOpen, onClose, orders = [], onCanc
                     ) : (
                       <span className="text-red-700 font-semibold">Cancelled & Refunded</span>
                     )}
+
+                    {onDisputeOrder && (
+                      <button
+                        type="button"
+                        onClick={() => onDisputeOrder(order)}
+                        className="flex items-center gap-1 text-[#A94F2C] font-bold hover:underline"
+                      >
+                        <ShieldAlert className="w-3.5 h-3.5" />
+                        <span>Report Issue</span>
+                      </button>
+                    )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="flex items-center gap-1 text-[#542747] font-bold hover:text-[#A94F2C]"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>Print Receipt</span>
-                  </button>
+                  <div className="flex items-center gap-3">
+                    {onTrackOrder && order.orderStatus !== 'CANCELLED' && (
+                      <button
+                        type="button"
+                        onClick={() => onTrackOrder(order)}
+                        className="flex items-center gap-1 text-[#542747] font-bold hover:text-[#A94F2C]"
+                      >
+                        <Truck className="w-3.5 h-3.5" />
+                        <span>Track</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="flex items-center gap-1 text-[#542747] font-bold hover:text-[#A94F2C]"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Print Receipt</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}

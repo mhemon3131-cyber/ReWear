@@ -1,5 +1,5 @@
 import Member4Hub from './components/Member4Hub';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ShoppingBag,
   RefreshCw,
@@ -32,13 +32,20 @@ import {
   Bell,
   Lock,
   Receipt,
-  CreditCard
+  CreditCard,
+  Truck,
+  ShieldAlert
 } from 'lucide-react';
 
 import SellerStudioModal from './components/SellerStudioModal';
+import ConditionInspectionModal from './components/ConditionInspectionModal';
 import CheckoutModal from './components/CheckoutModal';
 import SmartSwapStudioModal from './components/SmartSwapStudioModal';
 import OrderHistoryModal from './components/OrderHistoryModal';
+import RentalBookingModal from './components/RentalBookingModal';
+import TrackingModal from './components/TrackingModal';
+import DisputeCenterModal from './components/DisputeCenterModal';
+import { cancelOrder as apiCancelOrder } from './services/transactionService';
 // Member 2: Advanced Multi-Filter Search
 import MarketplaceFilterPanel from './components/MarketplaceFilterPanel';
 import { useMarketplaceSearch } from './hooks/useMarketplaceSearch';
@@ -56,8 +63,29 @@ import { useDiscoveryFeed } from './hooks/useDiscoveryFeed';
 import { adaptBackendListing, withLiveValues } from './discovery/listingIdMap';
 import { deleteBackendListing, updateBackendListingPrices } from './services/listingService';
 
+// Backend base URL (same default as the other services)
+const API_ROOT = import.meta.env.VITE_API_URL || 'http://localhost:5001/api/v1';
+
+// Asks the backend for a signed access token. Returns '' if the backend is unreachable or rejects the login.
+async function requestAccessToken(email, password) {
+  try {
+    const res = await fetch(`${API_ROOT}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    if (!res.ok) return '';
+    const data = await res.json();
+    return data.accessToken || '';
+  } catch {
+    return '';
+  }
+}
+
 export default function App() {
-  const [isMember4Open, setIsMember4Open] = useState(false);
+  // Member 4: Circular Living Hub (which tab to open, and which seller's trust profile)
+  const [member4View, setMember4View] = useState(null); // null = closed, else { tab, sellerId }
+  const [authToken, setAuthToken] = useState('');
   // Member 2: Outfit Builder modal (seed = garment card that opened it, if any)
   const [outfitBuilder, setOutfitBuilder] = useState({ open: false, seed: null });
   // Navigation / Filter State
@@ -83,8 +111,28 @@ export default function App() {
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
 
+  // Get a signed token for the user who is signed in by default, so signed-in features work straight away.
+  useEffect(() => {
+    if (currentUser?.email && !authToken) {
+      requestAccessToken(currentUser.email, 'demo1234').then(setAuthToken);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleSignOut = () => {
+    setCurrentUser(null);
+    setAuthToken('');
+  };
+
   // Seller Studio & AI Copilot State
   const [isSellerStudioOpen, setIsSellerStudioOpen] = useState(false);
+  const [sellerStudioTab, setSellerStudioTab] = useState('create');
+  const [inspectionItem, setInspectionItem] = useState(null);
+
+  const openSellerStudio = (tab = 'create') => {
+    setSellerStudioTab(tab);
+    setIsSellerStudioOpen(true);
+  };
 
   // Checkout & AI Swap Matchmaker State
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
@@ -92,6 +140,12 @@ export default function App() {
   const [isSwapStudioOpen, setIsSwapStudioOpen] = useState(false);
   const [swapTargetItem, setSwapTargetItem] = useState(null);
   const [isOrderHistoryOpen, setIsOrderHistoryOpen] = useState(false);
+  const [isRentalOpen, setIsRentalOpen] = useState(false);
+  const [rentalItem, setRentalItem] = useState(null);
+  const [isTrackingOpen, setIsTrackingOpen] = useState(false);
+  const [trackingDraft, setTrackingDraft] = useState(null);
+  const [isDisputeOpen, setIsDisputeOpen] = useState(false);
+  const [disputeDraft, setDisputeDraft] = useState(null);
 
   // Persistent Orders List
   const [ordersList, setOrdersList] = useState([
@@ -153,6 +207,17 @@ export default function App() {
       verified: true,
       hasDefectDisclosure: true,
       defectNote: "No stains or tears; minor wear on lower inner cuff.",
+      brandTier: "Premium High-Street",
+      defects: [
+        {
+          id: "def_init_1",
+          type: "Fading",
+          severity: "Minor",
+          description: "Slight natural softening and micro-wear along lower inner sleeve cuff.",
+          photoUrl: "https://images.unsplash.com/photo-1544441893-675973e31985?auto=format&fit=crop&q=80&w=400",
+        },
+      ],
+      analytics: { views: 142, wishlistSaves: 24, inquiries: 7, swapOffers: 4, shares: 9 },
       likes: 24,
     },
     {
@@ -178,6 +243,9 @@ export default function App() {
       verified: true,
       hasDefectDisclosure: true,
       defectNote: "Flawless, unused gift with original university artisan tag.",
+      brandTier: "Heritage",
+      defects: [],
+      analytics: { views: 98, wishlistSaves: 38, inquiries: 12, swapOffers: 8, shares: 14 },
       likes: 38,
     },
     {
@@ -204,6 +272,17 @@ export default function App() {
       verified: true,
       hasDefectDisclosure: true,
       defectNote: "Slight natural fade on left knee; all seams reinforced.",
+      brandTier: "Premium High-Street",
+      defects: [
+        {
+          id: "def_init_3",
+          type: "Fading",
+          severity: "Noticeable",
+          description: "Natural fade patina on left knee pocket flap; seams fully reinforced.",
+          photoUrl: "https://images.unsplash.com/photo-1542272604-780c96856592?auto=format&fit=crop&q=80&w=400",
+        },
+      ],
+      analytics: { views: 86, wishlistSaves: 19, inquiries: 5, swapOffers: 3, shares: 4 },
       likes: 19,
     },
     {
@@ -230,6 +309,9 @@ export default function App() {
       verified: false,
       hasDefectDisclosure: true,
       defectNote: "Dry-cleaned twice; zero pilling or loose threads.",
+      brandTier: "Fast Fashion",
+      defects: [],
+      analytics: { views: 110, wishlistSaves: 42, inquiries: 9, swapOffers: 6, shares: 11 },
       likes: 42,
     }
   ];
@@ -257,11 +339,14 @@ export default function App() {
       waterSaved: 2500,
       carbonSaved: 3.0,
       image: newListing.image || (newListing.images && newListing.images[0]) || "https://images.unsplash.com/photo-1544441893-675973e31985?auto=format&fit=crop&q=80&w=600",
-      seller: currentUser ? currentUser.name : "Student Seller",
-      sellerId: "usr_me",
+      seller: newListing.sellerName || (currentUser ? currentUser.name : "Student Seller"),
+      sellerId: newListing.sellerId || currentUser?.email || "usr_02",
+      brandTier: newListing.brandTier || "Premium High-Street",
       verified: true,
-      hasDefectDisclosure: !!newListing.defectDisclosure,
+      hasDefectDisclosure: Boolean(newListing.defectDisclosure || newListing.defects?.length),
       defectNote: newListing.defectDisclosure || "Verified clean by seller.",
+      defects: Array.isArray(newListing.defects) ? newListing.defects : [],
+      analytics: newListing.analytics || { views: 1, wishlistSaves: 0, inquiries: 0, swapOffers: 0, shares: 0 },
       likes: 0,
     };
     setListings(prev => [formatted, ...prev]);
@@ -354,8 +439,10 @@ export default function App() {
   const withCard = (open) => (listing) => { closeWishlist(); open(adaptBackendListing(listing)); };
 
   // Handle Mock Login
-  const handleAuthSubmit = (e) => {
+  const handleAuthSubmit = async (e) => {
     e.preventDefault();
+    const email = loginEmail || "mhemon3131@gmail.com";
+    setAuthToken(await requestAccessToken(email, loginPassword || 'demo1234'));
     setCurrentUser({
       name: loginEmail ? loginEmail.split('@')[0] : "Mehedi Hasan",
       email: loginEmail || "mhemon3131@gmail.com",
@@ -366,7 +453,8 @@ export default function App() {
     setIsAuthOpen(false);
   };
 
-  const handleDemoLogin = (roleType, email) => {
+  const handleDemoLogin = async (roleType, email) => {
+    setAuthToken(await requestAccessToken(email, 'demo1234'));
     setUserRole(roleType);
     setLoginEmail(email);
     setCurrentUser({
@@ -391,26 +479,47 @@ export default function App() {
     setIsSwapStudioOpen(true);
   };
 
+  // Launch Rental Booking Modal
+  const handleOpenRental = (item) => {
+    setRentalItem(item || listings[0]);
+    setIsRentalOpen(true);
+  };
+
+  // Launch Tracking Modal (optionally pre-filled)
+  const handleOpenTracking = (draft = null) => {
+    setTrackingDraft(draft);
+    setIsTrackingOpen(true);
+  };
+
+  // Launch Dispute Resolution Modal (optionally pre-filled)
+  const handleOpenDispute = (draft = null) => {
+    setDisputeDraft(draft);
+    setIsDisputeOpen(true);
+  };
+
   // Callback when an order is completed
   const handleOrderSuccess = (newOrder) => {
     setOrdersList(prev => [newOrder, ...prev]);
   };
 
-  // Callback to cancel an order
-  const handleCancelOrder = (orderId) => {
+  // Callback to cancel an order (updates backend when available + local UI state)
+  const handleCancelOrder = async (orderId) => {
+    try {
+      await apiCancelOrder(orderId);
+    } catch {
+      // Backend rejected cancellation (e.g. outside window)
+    }
     setOrdersList(prev =>
-      prev.map(ord => {
-        if (ord.id === orderId) {
-          return {
-            ...ord,
-            orderStatus: 'CANCELLED',
-            paymentStatus: 'REFUNDED'
-          };
-        }
-        return ord;
-      })
+      prev.map(ord =>
+        ord.id === orderId
+          ? {
+              ...ord,
+              orderStatus: 'CANCELLED',
+              paymentStatus: ord.paymentStatus === 'PAID' ? 'REFUNDED' : 'PENDING',
+            }
+          : ord,
+      ),
     );
-    alert(`Order ${orderId} has been cancelled and refunded.`);
   };
 
   return (
@@ -419,12 +528,21 @@ export default function App() {
       
       {/* Member 4 only: Circular Living Hub */}
       <div className="fixed bottom-5 right-5 z-[60]">
-        <button type="button" onClick={() => setIsMember4Open(true)}
+        <button type="button" onClick={() => setMember4View({ tab: 'coach', sellerId: '' })}
           className="rounded-full bg-[#542747] px-5 py-3 font-bold text-white shadow-xl hover:bg-[#A94F2C]">
           🌿 Circular Living Hub
         </button>
       </div>
-      {isMember4Open && <Member4Hub onClose={() => setIsMember4Open(false)} />}
+      {member4View && (
+        <Member4Hub
+          onClose={() => setMember4View(null)}
+          authToken={authToken}
+          userName={currentUser?.name || ''}
+          initialTab={member4View.tab}
+          initialSellerId={member4View.sellerId}
+          onRequestLogin={() => { setMember4View(null); setAuthMode('login'); setIsAuthOpen(true); }}
+        />
+      )}
 
       {/* Member 2: Outfit Builder & Lookbook launcher */}
       <div className="fixed bottom-5 left-5 z-[60]">
@@ -534,6 +652,36 @@ export default function App() {
               )}
             </button>
 
+            {/* Rental Bookings */}
+            <button
+              onClick={() => handleOpenRental(listings[0])}
+              className="p-2.5 rounded-xl border border-[#E9C7B7] bg-white hover:bg-[#E9C7B7]/30 text-[#542747] transition-colors flex items-center gap-1.5"
+              title="Manage Occasion Rentals & Security Deposits"
+            >
+              <Calendar className="w-4 h-4 text-[#A94F2C]" />
+              <span className="text-xs font-bold hidden xl:inline">Rentals</span>
+            </button>
+
+            {/* Courier & Return Tracking */}
+            <button
+              onClick={() => handleOpenTracking(null)}
+              className="p-2.5 rounded-xl border border-[#E9C7B7] bg-white hover:bg-[#E9C7B7]/30 text-[#542747] transition-colors flex items-center gap-1.5"
+              title="Track Deliveries, Pickups & Rental Returns"
+            >
+              <Truck className="w-4 h-4 text-[#A94F2C]" />
+              <span className="text-xs font-bold hidden xl:inline">Track</span>
+            </button>
+
+            {/* Transaction Protection & Disputes */}
+            <button
+              onClick={() => handleOpenDispute(null)}
+              className="p-2.5 rounded-xl border border-[#E9C7B7] bg-white hover:bg-[#E9C7B7]/30 text-[#542747] transition-colors flex items-center gap-1.5"
+              title="Open Transaction Protection & Dispute Center"
+            >
+              <ShieldAlert className="w-4 h-4 text-[#A94F2C]" />
+              <span className="text-xs font-bold hidden xl:inline">Protect</span>
+            </button>
+
             {/* Member 2: Wishlist and alerts */}
             <button
               onClick={() => openWishlist(wishlist.unreadCount > 0 ? 'alerts' : 'saved')}
@@ -580,7 +728,7 @@ export default function App() {
                   <div className="text-[10px] text-[#A94F2C] font-semibold">Campus Member</div>
                 </div>
                 <button
-                  onClick={() => setCurrentUser(null)}
+                  onClick={handleSignOut}
                   title="Sign Out"
                   className="p-2 rounded-full bg-[#542747] text-[#FFF5EB] hover:bg-[#A94F2C] transition-colors"
                 >
@@ -878,13 +1026,30 @@ export default function App() {
                     <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                     <span>Auto-generates tags: #Vintage #Corduroy #Unisex</span>
                   </div>
-                  <button
-                    onClick={() => setIsSellerStudioOpen(true)}
-                    className="mt-2 px-4 py-2.5 bg-[#A94F2C] hover:bg-[#8c3e20] text-white rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-xs"
-                  >
-                    <Sparkles className="w-4 h-4 text-[#FFF5EB]" />
-                    <span>Open AI Listing Studio & Inventory Manager</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => openSellerStudio('create')}
+                      className="px-4 py-2.5 bg-[#A94F2C] hover:bg-[#8c3e20] text-white rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-xs"
+                    >
+                      <Sparkles className="w-4 h-4 text-[#FFF5EB]" />
+                      <span>Open Seller Studio</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openSellerStudio('advisor')}
+                      className="px-3.5 py-2.5 bg-white hover:bg-[#E9C7B7]/40 text-[#542747] border border-[#E9C7B7] rounded-xl text-xs font-bold transition-all"
+                    >
+                      Price Advisor
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openSellerStudio('analytics')}
+                      className="px-3.5 py-2.5 bg-white hover:bg-[#E9C7B7]/40 text-[#542747] border border-[#E9C7B7] rounded-xl text-xs font-bold transition-all"
+                    >
+                      Seller Analytics
+                    </button>
+                  </div>
                 </div>
                 <div className="bg-white p-4 rounded-xl border border-[#E9C7B7] shadow-sm">
                   <div className="text-xs font-bold text-[#542747] mb-2">Simulated Copilot Output:</div>
@@ -1104,13 +1269,39 @@ export default function App() {
                   </h3>
                   <p className="text-[11px] text-[#38302F]/70 mt-1">
                     Seller: <span className="font-semibold text-[#542747]">{item.seller}</span>
+                    {item.sellerId && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setMember4View({ tab: 'reviews', sellerId: item.sellerId }); }}
+                        className="ml-2 inline-flex items-center gap-0.5 rounded-full bg-[#E9C7B7]/50 px-2 py-0.5 text-[10px] font-bold text-[#542747] hover:bg-[#E58B51] hover:text-white"
+                        title="See this seller's verified reviews"
+                      >
+                        ★ Trust
+                      </button>
+                    )}
                   </p>
                 </div>
 
-                {/* Defect Disclosure Teaser */}
-                <div className="bg-[#FFF5EB] p-2 rounded-lg border border-[#E9C7B7]/60 text-[11px] text-[#38302F]/80">
-                  <span className="font-bold text-[#A94F2C]">Disclosure: </span>
-                  {item.defectNote}
+                {/* Defect Disclosure Teaser + Buyer Inspection Trigger */}
+                <div className="bg-[#FFF5EB] p-2.5 rounded-lg border border-[#E9C7B7]/60 text-[11px] text-[#38302F]/80 space-y-1.5">
+                  <div>
+                    <span className="font-bold text-[#A94F2C]">Disclosure: </span>
+                    {item.defectNote}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <span className="text-[10px] font-semibold text-[#38302F]/60">
+                      {Array.isArray(item.defects) && item.defects.length > 0
+                        ? `${item.defects.length} defect${item.defects.length > 1 ? 's' : ''} logged`
+                        : 'No defects logged'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setInspectionItem(item)}
+                      className="text-[10px] font-extrabold text-[#542747] hover:text-[#A94F2C] underline underline-offset-2"
+                    >
+                      Inspect Condition
+                    </button>
+                  </div>
                 </div>
 
                 {/* Pricing / Mode Badges */}
@@ -1167,6 +1358,18 @@ export default function App() {
                       <RefreshCw className="w-3 h-3 text-[#A94F2C]" />
                       <span>AI SmartSwap</span>
                     </button>
+
+                    {(item.rentPrice || item.modes?.includes('rent')) && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenRental(item)}
+                        className="col-span-2 py-1.5 px-2 bg-[#38302F] hover:bg-[#542747] text-white rounded-lg font-bold text-[11px] transition-colors flex items-center justify-center gap-1"
+                        title="Check rental calendar availability & deposit"
+                      >
+                        <Calendar className="w-3 h-3 text-[#E58B51]" />
+                        <span>Rent Dates ({item.rentPrice || 'Check Rate'})</span>
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -1328,6 +1531,23 @@ export default function App() {
         item={checkoutItem}
         currentUser={currentUser}
         onOrderSuccess={handleOrderSuccess}
+        onOrderCancelled={(orderId) =>
+          setOrdersList(prev =>
+            prev.map(ord =>
+              ord.id === orderId
+                ? {
+                    ...ord,
+                    orderStatus: 'CANCELLED',
+                    paymentStatus: ord.paymentStatus === 'PAID' ? 'REFUNDED' : 'PENDING',
+                  }
+                : ord,
+            ),
+          )
+        }
+        onTrackOrder={(draft) => {
+          setIsCheckoutOpen(false);
+          handleOpenTracking(draft);
+        }}
       />
 
       {/* 9. AI SMARTSWAP STUDIO & ESCROW MODAL */}
@@ -1336,6 +1556,10 @@ export default function App() {
         onClose={() => setIsSwapStudioOpen(false)}
         targetItem={swapTargetItem}
         currentUser={currentUser}
+        onArrangeDelivery={(draft) => {
+          setIsSwapStudioOpen(false);
+          handleOpenTracking(draft);
+        }}
       />
 
       {/* 10. ORDER HISTORY & STRIPE RECEIPTS MODAL */}
@@ -1344,9 +1568,62 @@ export default function App() {
         onClose={() => setIsOrderHistoryOpen(false)}
         orders={ordersList}
         onCancelOrder={handleCancelOrder}
+        onTrackOrder={(order) => {
+          setIsOrderHistoryOpen(false);
+          handleOpenTracking({
+            referenceType: 'ORDER',
+            referenceId: order.orderNumber,
+            itemTitle: order.itemTitle,
+            recipientName: order.deliveryAddress?.fullName,
+            recipientLocation: `${order.deliveryAddress?.campus || ''}, ${order.deliveryAddress?.hallOrBuilding || ''}`.trim(),
+          });
+        }}
+        onDisputeOrder={(order) => {
+          setIsOrderHistoryOpen(false);
+          handleOpenDispute({
+            referenceType: 'ORDER',
+            referenceId: order.orderNumber,
+            itemTitle: order.itemTitle,
+            transactionAmountBDT: order.totalAmount,
+            againstPartyName: 'Seller',
+            category: 'CONDITION_MISMATCH',
+          });
+        }}
       />
 
-      {/* 11. SELLER STUDIO & AI COPILOT / INVENTORY MODAL */}
+      {/* 10b. RENTAL BOOKING & DEPOSIT MANAGEMENT MODAL */}
+      <RentalBookingModal
+        isOpen={isRentalOpen}
+        onClose={() => setIsRentalOpen(false)}
+        item={rentalItem}
+        currentUser={currentUser}
+        onScheduleReturn={(draft) => {
+          setIsRentalOpen(false);
+          handleOpenTracking(draft);
+        }}
+        onReportDispute={(draft) => {
+          setIsRentalOpen(false);
+          handleOpenDispute(draft);
+        }}
+      />
+
+      {/* 10c. DELIVERY, PICKUP & RETURN TRACKING MODAL */}
+      <TrackingModal
+        isOpen={isTrackingOpen}
+        onClose={() => setIsTrackingOpen(false)}
+        initialDraft={trackingDraft}
+        currentUser={currentUser}
+      />
+
+      {/* 10d. TRANSACTION PROTECTION & DISPUTE RESOLUTION MODAL */}
+      <DisputeCenterModal
+        isOpen={isDisputeOpen}
+        onClose={() => setIsDisputeOpen(false)}
+        initialDraft={disputeDraft}
+        currentUser={currentUser}
+      />
+
+      {/* 11. SELLER STUDIO & AI COPILOT / INVENTORY / PRICE ADVISOR / ANALYTICS MODAL */}
       <SellerStudioModal
         isOpen={isSellerStudioOpen}
         onClose={() => setIsSellerStudioOpen(false)}
@@ -1357,6 +1634,17 @@ export default function App() {
         onListingDeleted={handleListingDeleted}
         onListingPriceChange={handleListingPriceChange}
         backendIdFor={marketplaceSearch.backendIdFor}
+        initialTab={sellerStudioTab}
+      />
+
+      {/* 11b. BUYER CONDITION & DEFECT INSPECTION MODAL */}
+      <ConditionInspectionModal
+        isOpen={Boolean(inspectionItem)}
+        onClose={() => setInspectionItem(null)}
+        item={inspectionItem}
+        onBuy={(target) => handleOpenCheckout(target)}
+        onSwap={(target) => handleOpenSwapStudio(target)}
+        onRent={(target) => handleOpenRental(target)}
       />
 
       {/* Member 2: Wishlist & alerts window, and messages */}

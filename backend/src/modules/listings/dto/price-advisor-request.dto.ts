@@ -1,5 +1,5 @@
 import { IsString, IsNotEmpty, IsNumber, IsOptional, IsIn, Min } from 'class-validator';
-import { ListingCondition, BrandTier } from '../entities/listing.entity';
+import { ListingCondition, BrandTier, ListingStatus } from '../entities/listing.entity';
 
 export class PriceAdvisorRequestDto {
   @IsNumber()
@@ -25,11 +25,42 @@ export class PriceAdvisorRequestDto {
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
   defectsCount?: number;
 
   @IsOptional()
   @IsString()
+  @IsIn(['Minor', 'Noticeable', 'Moderate'])
   defectSeverity?: 'Minor' | 'Noticeable' | 'Moderate';
+
+  @IsOptional()
+  @IsString()
+  excludeListingId?: string;
+}
+
+export interface ComparableListingSummary {
+  id: string;
+  title: string;
+  brand: string;
+  category: string;
+  condition: ListingCondition;
+  status: ListingStatus;
+  originalPrice?: number;
+  salePrice?: number;
+  swapCredits?: number;
+  rentalPricePerDay?: number;
+  isHistoricalSale: boolean;
+  matchScore: number;
+  matchReason: string;
+}
+
+export interface HistoricalPriceStats {
+  totalComparables: number;
+  historicalCount: number;
+  activeCount: number;
+  avgPrice: number;
+  minPrice: number;
+  maxPrice: number;
 }
 
 export class PriceAdvisorResponseDto {
@@ -51,5 +82,10 @@ export class PriceAdvisorResponseDto {
     categoryDemandImpact: string;
     defectPenalty: string;
   };
+  comparableListings: ComparableListingSummary[];
+  historicalStats: HistoricalPriceStats | null;
+  blendingNote: string;
+  isEstimate: boolean;
+  estimateDisclaimer: string;
   marketExplanation: string;
 }

@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import {
   X,
   CreditCard,
@@ -19,10 +19,13 @@ import {
   User,
   ShoppingBag
 } from 'lucide-react';
+import {
+  cancelOrder as apiCancelOrder,
+  createOrder as apiCreateOrder,
+  processStripePayment as apiProcessStripePayment,
+} from '../services/transactionService';
 
-export default function CheckoutModal({ isOpen, onClose, item, currentUser, onOrderSuccess }) {
-  if (!isOpen || !item) return null;
-
+export default function CheckoutModal({ isOpen, onClose, item, currentUser, onOrderSuccess, onOrderCancelled, onTrackOrder }) {
   // Checkout Steps: 'details' -> 'payment' -> 'success'
   const [step, setStep] = useState('details');
 
@@ -49,8 +52,23 @@ export default function CheckoutModal({ isOpen, onClose, item, currentUser, onOr
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [cancelSuccess, setCancelSuccess] = useState(false);
 
+  // Reset modal cleanly whenever opened for a new item
+  useEffect(() => {
+    if (isOpen) {
+      setStep('details');
+      setFullName(currentUser?.name || '');
+      setErrorMessage('');
+      setConfirmedOrder(null);
+      setShowCancelConfirm(false);
+      setCancelSuccess(false);
+      setIsProcessing(false);
+    }
+  }, [isOpen, item?.id, currentUser?.name]);
+
+  if (!isOpen || !item) return null;
+
   // Financial Breakdown
-  const numericPrice = parseInt(item.price.replace(/[^\d]/g, '')) || 1850;
+  const numericPrice = parseInt(String(item.price ?? '').replace(/[^\d]/g, ''), 10) || 1850;
   const deliveryFee = deliveryOption === 'CAMPUS_PICKUP' ? 0 : 60;
   const sustainableDiscount = 50; // Discount for choosing pre-owned circular clothing
   const totalAmount = Math.max(0, numericPrice + deliveryFee - sustainableDiscount);
@@ -66,8 +84,8 @@ export default function CheckoutModal({ isOpen, onClose, item, currentUser, onOr
     }
   };
 
-  // Handle Payment Submission
-  const handlePayNow = (e) => {
+  // Handle Payment Submission (calls backend MVC API with graceful offline fallback)
+  const handlePayNow = async (e) => {
     e.preventDefault();
     setErrorMessage('');
 
@@ -89,40 +107,56 @@ export default function CheckoutModal({ isOpen, onClose, item, currentUser, onOr
     }
 
     setIsProcessing(true);
-
-    // Simulated Stripe API Processing delay
-    setTimeout(() => {
-      setIsProcessing(false);
-      const randomOrderNum = Math.floor(1000 + Math.random() * 9000);
-      const newOrder = {
-        id: `ord_${Date.now()}`,
-        orderNumber: `ORD-2026-${randomOrderNum}`,
+    try {
+      const orderPayload = {
+        itemId: String(item.id),
         itemTitle: item.title,
-        itemBrand: item.brand,
         itemPrice: numericPrice,
+        buyerName: fullName || currentUser?.name || 'ReWear Student',
+        buyerEmail: currentUser?.email || 'student@rewear.campus',
+        deliveryAddress: { fullName, phone, campus, hallOrBuilding },
+        deliveryOption,
+        paymentMethod,
+      };
+
+      const created = await apiCreateOrder(orderPayload);
+      let stripeIntentId = null;
+      const last4 = paymentMethod === 'STRIPE_CARD' ? (cardNumber.replace(/\s+/g, '').slice(-4) || '4242') : null;
+
+      if (paymentMethod === 'STRIPE_CARD') {
+        const payResult = await apiProcessStripePayment({
+          orderId: created.id,
+          amount: totalAmount,
+          currency: 'BDT',
+          cardNumberLast4: last4,
+          cardBrand: 'Visa',
+        });
+        stripeIntentId = payResult?.payment?.stripePaymentIntentId || payResult?.order?.stripePaymentIntentId || `pi_stripe_${Date.now()}_test`;
+      }
+
+      const finalOrder = {
+        ...created,
+        itemBrand: item.brand,
         deliveryFee,
         discount: sustainableDiscount,
         totalAmount,
-        deliveryAddress: {
-          fullName,
-          phone,
-          campus,
-          hallOrBuilding,
-        },
-        deliveryOption,
-        paymentMethod,
+        deliveryAddress: { fullName, phone, campus, hallOrBuilding },
         paymentStatus: paymentMethod === 'CASH_ON_DELIVERY' ? 'PENDING' : 'PAID',
-        stripePaymentIntentId: paymentMethod === 'STRIPE_CARD' ? `pi_stripe_${Date.now()}_test` : null,
-        cardLast4: paymentMethod === 'STRIPE_CARD' ? cardNumber.slice(-4) || '4242' : null,
+        stripePaymentIntentId: stripeIntentId,
+        cardLast4: last4,
         orderStatus: 'CONFIRMED',
-        cancellationAllowedUntil: new Date(Date.now() + 1000 * 60 * 60 * 2), // 2-hour window
-        createdAt: new Date(),
+        cancellationAllowedUntil: created.cancellationAllowedUntil || new Date(Date.now() + 1000 * 60 * 60 * 2),
+        createdAt: created.createdAt || new Date(),
       };
 
-      setConfirmedOrder(newOrder);
+      setConfirmedOrder(finalOrder);
       setStep('success');
-      if (onOrderSuccess) onOrderSuccess(newOrder);
-    }, 1200);
+      if (onOrderSuccess) onOrderSuccess(finalOrder);
+    } catch (err) {
+      setErrorMessage(err.message || 'Payment could not be completed. Please try again.');
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   // Handle Order Cancellation (inline — no browser dialogs)
@@ -131,12 +165,20 @@ export default function CheckoutModal({ isOpen, onClose, item, currentUser, onOr
     setShowCancelConfirm(true);
   };
 
-  const confirmCancellation = () => {
+  const confirmCancellation = async () => {
+    try {
+      await apiCancelOrder(confirmedOrder.id);
+    } catch (err) {
+      setErrorMessage(err.message || 'Unable to cancel this order.');
+      setShowCancelConfirm(false);
+      return;
+    }
     setConfirmedOrder(prev => ({
       ...prev,
       orderStatus: 'CANCELLED',
-      paymentStatus: 'REFUNDED'
+      paymentStatus: prev.paymentStatus === 'PAID' ? 'REFUNDED' : 'PENDING',
     }));
+    if (onOrderCancelled) onOrderCancelled(confirmedOrder.id);
     setShowCancelConfirm(false);
     setCancelSuccess(true);
   };
@@ -607,6 +649,25 @@ export default function CheckoutModal({ isOpen, onClose, item, currentUser, onOr
               )}
 
               <div className="flex items-center gap-2 ml-auto">
+                {onTrackOrder && confirmedOrder.orderStatus === 'CONFIRMED' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onTrackOrder({
+                        referenceType: 'ORDER',
+                        referenceId: confirmedOrder.orderNumber,
+                        itemTitle: confirmedOrder.itemTitle,
+                        recipientName: confirmedOrder.deliveryAddress.fullName,
+                        recipientLocation: `${confirmedOrder.deliveryAddress.campus}, ${confirmedOrder.deliveryAddress.hallOrBuilding}`,
+                      });
+                    }}
+                    className="px-4 py-2 rounded-xl bg-[#A94F2C] text-white font-bold text-xs flex items-center gap-1.5 hover:bg-[#8c3e20]"
+                  >
+                    <Truck className="w-3.5 h-3.5" />
+                    <span>Schedule Pickup</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => window.print()}

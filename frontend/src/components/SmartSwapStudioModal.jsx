@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import {
   X,
   RefreshCw,
@@ -15,12 +15,39 @@ import {
   ChevronRight,
   Send,
   Layers,
-  Shirt
+  Shirt,
+  Truck
 } from 'lucide-react';
+import {
+  acceptSwapOffer,
+  completeSwapOffer,
+  counterSwapOffer,
+  createSwapOffer,
+  getSwapOffers,
+  rejectSwapOffer,
+  requestAiSwapExplanation,
+} from '../services/transactionService';
 
-export default function SmartSwapStudioModal({ isOpen, onClose, targetItem, currentUser, onOfferCreated }) {
-  if (!isOpen) return null;
+function normalizeOffer(o) {
+  return {
+    id: o.id,
+    offerNumber: o.offerNumber,
+    initiatorName: o.initiatorName,
+    initiatorItemTitle: o.initiatorItemTitle || o.initiatorItem?.title || 'Offered Garment',
+    receiverName: o.receiverName,
+    receiverItemTitle: o.receiverItemTitle || o.receiverItem?.title || 'Requested Garment',
+    compatibilityScore: o.compatibilityScore ?? o.compatibility?.totalScore ?? 80,
+    status: o.status,
+    cashAdjustment: o.cashAdjustment ?? o.cashAdjustmentBDT ?? 0,
+    creditAdjustment: o.creditAdjustment ?? 0,
+    isEscrowProtected: Boolean(o.isEscrowProtected),
+    aiNote: o.aiNote || o.aiRationale || '',
+    negotiationMessage: o.negotiationMessage || '',
+    createdAt: o.createdAt ? new Date(o.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Just now',
+  };
+}
 
+export default function SmartSwapStudioModal({ isOpen, onClose, targetItem, currentUser, onOfferCreated, onArrangeDelivery }) {
   // Active Tab: 'studio' (Matchmaker) or 'offers' (Escrow Manager)
   const [activeTab, setActiveTab] = useState('studio');
 
@@ -60,30 +87,22 @@ export default function SmartSwapStudioModal({ isOpen, onClose, targetItem, curr
 
   const [selectedClosetItem, setSelectedClosetItem] = useState(userCloset[0]);
 
-  // Target Item (from marketplace)
-  const marketplaceItem = targetItem || {
-    id: 'target_01',
-    title: 'Vintage Corduroy Oversized Jacket',
-    category: 'Outerwear',
-    brand: 'Zara Eco-Line',
-    size: 'M',
-    condition: 'Like New',
-    estimatedValueBDT: 1850,
-    image: 'https://images.unsplash.com/photo-1544441893-675973e31985?auto=format&fit=crop&q=80&w=400',
-    seller: 'Ayesha K. (BRACU)',
-  };
-
   // Adjustments & Negotiation
   const [cashAdjustment, setCashAdjustment] = useState(0);
   const [creditAdjustment, setCreditAdjustment] = useState(10);
   const [negotiationMessage, setNegotiationMessage] = useState('');
   const [isAiGenerating, setIsAiGenerating] = useState(false);
   const [aiRationale, setAiRationale] = useState('');
+  const [statusBanner, setStatusBanner] = useState(null); // { type: 'success'|'error', text }
+  const [counteringId, setCounteringId] = useState(null);
+  const [counterCash, setCounterCash] = useState(0);
+  const [counterCredits, setCounterCredits] = useState(15);
+  const [counterMsg, setCounterMsg] = useState('');
 
-  // Swap Offers In-Memory Ledger
+  // Swap Offers In-Memory Ledger (synced with backend when available)
   const [offersList, setOffersList] = useState([
     {
-      id: 'swp_01',
+      id: 'swp_seed_01',
       offerNumber: 'SWP-2026-3829',
       initiatorName: 'Mehedi Hasan',
       initiatorItemTitle: "Levi's Raw Denim Cargo Pants",
@@ -114,6 +133,36 @@ export default function SmartSwapStudioModal({ isOpen, onClose, targetItem, curr
     },
   ]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setStatusBanner(null);
+    getSwapOffers().then((data) => {
+      if (Array.isArray(data) && data.length > 0) {
+        setOffersList(data.map(normalizeOffer));
+      }
+    });
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  // Target Item (from marketplace)
+  const marketplaceItem = {
+    id: String(targetItem?.id || 'target_01'),
+    title: targetItem?.title || 'Vintage Corduroy Oversized Jacket',
+    category: targetItem?.category || 'Outerwear',
+    brand: targetItem?.brand || 'Zara Eco-Line',
+    size: targetItem?.size || 'M',
+    condition: targetItem?.condition || 'Like New',
+    estimatedValueBDT:
+      Number(targetItem?.estimatedValueBDT) ||
+      parseInt(String(targetItem?.price ?? '').replace(/[^\d]/g, ''), 10) ||
+      1850,
+    image:
+      targetItem?.image ||
+      'https://images.unsplash.com/photo-1544441893-675973e31985?auto=format&fit=crop&q=80&w=400',
+    seller: targetItem?.seller || 'Ayesha K. (BRACU)',
+  };
+
   // 1. Calculate 4-Factor Compatibility
   const calculateScore = () => {
     let cat = 15;
@@ -135,73 +184,126 @@ export default function SmartSwapStudioModal({ isOpen, onClose, targetItem, curr
 
   const comp = calculateScore();
 
-  // 2. Trigger AI Analysis
-  const handleGenerateAiInsight = () => {
+  // 2. Trigger AI Analysis (calls backend Gemini API + fallback engine)
+  const handleGenerateAiInsight = async () => {
     setIsAiGenerating(true);
-    setTimeout(() => {
+    setStatusBanner(null);
+    try {
+      const result = await requestAiSwapExplanation(selectedClosetItem, marketplaceItem);
+      setAiRationale(result.aiRationale);
+      setNegotiationMessage(result.suggestedMessage);
+      setStatusBanner({
+        type: 'success',
+        text: `AI trade insight generated via ${result.aiModel === 'gemini-1.5-flash' ? 'Gemini 1.5 Flash' : 'ReWear Compatibility Engine'}.`,
+      });
+    } catch (err) {
+      setStatusBanner({ type: 'error', text: err.message || 'Could not generate AI insight.' });
+    } finally {
       setIsAiGenerating(false);
-      const rationaleText = `AI Circular Trade Analysis (${comp.total}% Match):
-"${selectedClosetItem.title}" and "${marketplaceItem.title}" represent high-synergy campus style. Size match is ideal for comfortable layering. The value delta is ৳${comp.delta}, which is balanced by ${creditAdjustment} Swap Credits. By choosing to swap rather than purchasing retail, you both prevent ~5,200L of industrial water runoff!`;
-
-      const suggestedMessage = `Hi ${marketplaceItem.seller || 'there'}! I’d love to trade my ${selectedClosetItem.title} (${selectedClosetItem.condition}) for your ${marketplaceItem.title}. ReWear calculates our trade at ${comp.total}% compatibility. I've added ${creditAdjustment} Swap Credits to keep things equitable. Let me know if you’d like to meet on campus!`;
-
-      setAiRationale(rationaleText);
-      setNegotiationMessage(suggestedMessage);
-    }, 800);
+    }
   };
 
-  // 3. Send Swap Offer
-  const handleSendOffer = () => {
-    const randomNum = Math.floor(1000 + Math.random() * 9000);
-    const newOffer = {
-      id: `swp_${Date.now()}`,
-      offerNumber: `SWP-2026-${randomNum}`,
-      initiatorName: currentUser?.name || 'Mehedi Hasan',
-      initiatorItemTitle: selectedClosetItem.title,
-      receiverName: marketplaceItem.seller || 'Ayesha K. (BRACU)',
-      receiverItemTitle: marketplaceItem.title,
-      compatibilityScore: comp.total,
-      status: 'PROPOSED',
-      cashAdjustment,
-      creditAdjustment,
-      isEscrowProtected: false,
-      aiNote: aiRationale || `Automated trade proposal with ${comp.total}% algorithmic compatibility.`,
-      createdAt: 'Just now',
-    };
-
-    setOffersList(prev => [newOffer, ...prev]);
-    setActiveTab('offers');
-    alert(`Swap Offer ${newOffer.offerNumber} submitted! Item marked as pending negotiation.`);
-    if (onOfferCreated) onOfferCreated(newOffer);
+  // 3. Send Swap Offer (enforces escrow lock checks on backend)
+  const handleSendOffer = async () => {
+    setStatusBanner(null);
+    try {
+      const saved = await createSwapOffer({
+        initiatorItem: selectedClosetItem,
+        receiverItem: marketplaceItem,
+        cashAdjustmentBDT: cashAdjustment,
+        creditAdjustment,
+        customMessage: negotiationMessage,
+      });
+      const newOffer = normalizeOffer({
+        ...saved,
+        initiatorName: saved.initiatorName || currentUser?.name || 'Mehedi Hasan',
+        receiverName: saved.receiverName || marketplaceItem.seller,
+        compatibilityScore: saved.compatibility?.totalScore ?? comp.total,
+        aiNote: saved.aiRationale || aiRationale || `Automated trade proposal with ${comp.total}% algorithmic compatibility.`,
+      });
+      setOffersList(prev => [newOffer, ...prev]);
+      setActiveTab('offers');
+      setStatusBanner({ type: 'success', text: `Swap offer ${newOffer.offerNumber} submitted!` });
+      if (onOfferCreated) onOfferCreated(newOffer);
+    } catch (err) {
+      setStatusBanner({ type: 'error', text: err.message || 'Could not create swap offer.' });
+    }
   };
 
   // 4. Accept Offer & Trigger Escrow Lock
-  const handleAcceptOffer = (offerId) => {
-    setOffersList(prev =>
-      prev.map(item => {
-        if (item.id === offerId) {
-          return {
-            ...item,
-            status: 'ESCROW_LOCKED',
-            isEscrowProtected: true,
-          };
-        }
-        return item;
-      })
-    );
-    alert('Offer accepted! Both garments are now ESCROW-LOCKED to prevent double-swaps.');
+  const handleAcceptOffer = async (offerId) => {
+    setStatusBanner(null);
+    try {
+      await acceptSwapOffer(offerId);
+      setOffersList(prev =>
+        prev.map(item =>
+          item.id === offerId ? { ...item, status: 'ESCROW_LOCKED', isEscrowProtected: true } : item,
+        ),
+      );
+      setStatusBanner({ type: 'success', text: 'Offer accepted! Both garments are now ESCROW-LOCKED to prevent double-swaps.' });
+    } catch (err) {
+      setStatusBanner({ type: 'error', text: err.message || 'Could not lock escrow for this offer.' });
+    }
   };
 
-  // 5. Reject Offer
-  const handleRejectOffer = (offerId) => {
-    setOffersList(prev =>
-      prev.map(item => {
-        if (item.id === offerId) {
-          return { ...item, status: 'REJECTED', isEscrowProtected: false };
-        }
-        return item;
-      })
-    );
+  // 5. Submit Counter-Offer
+  const handleSubmitCounter = async (offerId) => {
+    setStatusBanner(null);
+    try {
+      await counterSwapOffer(offerId, {
+        counterCashAdjustmentBDT: Number(counterCash),
+        counterCreditAdjustment: Number(counterCredits),
+        counterMessage: counterMsg || 'Proposing a balanced adjustment.',
+      });
+      setOffersList(prev =>
+        prev.map(item =>
+          item.id === offerId
+            ? {
+                ...item,
+                status: 'COUNTERED',
+                cashAdjustment: Number(counterCash),
+                creditAdjustment: Number(counterCredits),
+                negotiationMessage: counterMsg || 'Proposing a balanced adjustment.',
+              }
+            : item,
+        ),
+      );
+      setCounteringId(null);
+      setCounterMsg('');
+      setStatusBanner({ type: 'success', text: 'Counter-offer sent!' });
+    } catch (err) {
+      setStatusBanner({ type: 'error', text: err.message || 'Could not counter offer.' });
+    }
+  };
+
+  // 6. Complete Swap & Release Escrow
+  const handleCompleteOffer = async (offerId) => {
+    setStatusBanner(null);
+    try {
+      await completeSwapOffer(offerId);
+      setOffersList(prev =>
+        prev.map(item =>
+          item.id === offerId ? { ...item, status: 'COMPLETED', isEscrowProtected: false } : item,
+        ),
+      );
+      setStatusBanner({ type: 'success', text: 'Exchange completed! Escrow locks released.' });
+    } catch (err) {
+      setStatusBanner({ type: 'error', text: err.message || 'Could not complete swap.' });
+    }
+  };
+
+  // 7. Reject Offer
+  const handleRejectOffer = async (offerId) => {
+    setStatusBanner(null);
+    try {
+      await rejectSwapOffer(offerId);
+      setOffersList(prev =>
+        prev.map(item => (item.id === offerId ? { ...item, status: 'REJECTED', isEscrowProtected: false } : item)),
+      );
+      setStatusBanner({ type: 'success', text: 'Offer rejected.' });
+    } catch (err) {
+      setStatusBanner({ type: 'error', text: err.message || 'Could not reject offer.' });
+    }
   };
 
   return (
@@ -253,6 +355,23 @@ export default function SmartSwapStudioModal({ isOpen, onClose, targetItem, curr
             </button>
           </div>
         </div>
+
+        {/* Status Banner */}
+        {statusBanner && (
+          <div className={`mb-4 p-3 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+            statusBanner.type === 'error'
+              ? 'bg-red-50 border-red-200 text-red-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}>
+            <span className="flex items-center gap-2">
+              {statusBanner.type === 'error' ? <AlertCircle className="w-4 h-4 shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
+              {statusBanner.text}
+            </span>
+            <button type="button" onClick={() => setStatusBanner(null)} className="opacity-70 hover:opacity-100">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* TAB 1: MATCHMAKER STUDIO */}
         {activeTab === 'studio' && (
@@ -509,6 +628,16 @@ export default function SmartSwapStudioModal({ isOpen, onClose, targetItem, curr
                           Pending Review
                         </span>
                       )}
+                      {offer.status === 'COUNTERED' && (
+                        <span className="bg-blue-100 text-blue-800 text-[11px] font-bold px-3 py-1 rounded-full">
+                          Counter-Offered
+                        </span>
+                      )}
+                      {offer.status === 'COMPLETED' && (
+                        <span className="bg-[#E9C7B7]/60 text-[#542747] text-[11px] font-bold px-3 py-1 rounded-full flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" /> Swap Completed
+                        </span>
+                      )}
                       {offer.status === 'REJECTED' && (
                         <span className="bg-red-100 text-red-800 text-[11px] font-bold px-3 py-1 rounded-full">
                           Offer Rejected
@@ -543,37 +672,123 @@ export default function SmartSwapStudioModal({ isOpen, onClose, targetItem, curr
                   </div>
 
                   {/* Action Buttons */}
-                  {offer.status === 'PROPOSED' && (
-                    <div className="flex justify-end gap-2 pt-3 border-t border-[#E9C7B7] mt-3">
-                      <button
-                        type="button"
-                        onClick={() => handleRejectOffer(offer.id)}
-                        className="px-3.5 py-1.5 rounded-lg border border-red-300 text-red-700 hover:bg-red-50 text-xs font-bold transition-colors"
-                      >
-                        Reject
-                      </button>
+                  {(offer.status === 'PROPOSED' || offer.status === 'COUNTERED') && (
+                    <div className="pt-3 border-t border-[#E9C7B7] mt-3 space-y-2">
+                      {counteringId === offer.id ? (
+                        <div className="bg-[#FFF5EB] p-3 rounded-xl border border-[#E9C7B7] space-y-2 text-xs">
+                          <div className="font-bold text-[#542747]">Propose Counter-Offer</div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[10px] font-semibold text-[#542747] mb-0.5">Cash Adjust (৳)</label>
+                              <input
+                                type="number"
+                                min="0"
+                                value={counterCash}
+                                onChange={(e) => setCounterCash(e.target.value)}
+                                className="w-full px-2 py-1 rounded-lg border border-[#E9C7B7] bg-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-semibold text-[#542747] mb-0.5">Swap Credits</label>
+                              <input
+                                type="number"
+                                min="0"
+                                value={counterCredits}
+                                onChange={(e) => setCounterCredits(e.target.value)}
+                                className="w-full px-2 py-1 rounded-lg border border-[#E9C7B7] bg-white"
+                              />
+                            </div>
+                          </div>
+                          <input
+                            type="text"
+                            placeholder="Add a polite note..."
+                            value={counterMsg}
+                            onChange={(e) => setCounterMsg(e.target.value)}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-[#E9C7B7] bg-white"
+                          />
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setCounteringId(null)}
+                              className="px-3 py-1 rounded-lg border border-[#E9C7B7] bg-white text-[#542747] font-bold"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSubmitCounter(offer.id)}
+                              className="px-3 py-1 rounded-lg bg-[#A94F2C] text-white font-bold"
+                            >
+                              Send Counter
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleRejectOffer(offer.id)}
+                            className="px-3.5 py-1.5 rounded-lg border border-red-300 text-red-700 hover:bg-red-50 text-xs font-bold transition-colors"
+                          >
+                            Reject
+                          </button>
 
-                      <button
-                        type="button"
-                        onClick={() => handleAcceptOffer(offer.id)}
-                        className="px-4 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1 transition-colors shadow-xs"
-                      >
-                        <Lock className="w-3.5 h-3.5" />
-                        <span>Accept & Lock in Escrow</span>
-                      </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCounteringId(offer.id);
+                              setCounterCash(offer.cashAdjustment || 0);
+                              setCounterCredits(offer.creditAdjustment || 10);
+                              setCounterMsg('');
+                            }}
+                            className="px-3.5 py-1.5 rounded-lg border border-[#E9C7B7] bg-white text-[#542747] hover:bg-[#FFF5EB] text-xs font-bold transition-colors"
+                          >
+                            Counter-Offer
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleAcceptOffer(offer.id)}
+                            className="px-4 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1 transition-colors shadow-xs"
+                          >
+                            <Lock className="w-3.5 h-3.5" />
+                            <span>Accept & Lock in Escrow</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
 
                   {offer.status === 'ESCROW_LOCKED' && (
-                    <div className="pt-2 flex items-center justify-between text-[11px] text-emerald-700 font-semibold">
-                      <span>🔒 Both items removed from public sale/swap during exchange.</span>
-                      <button
-                        type="button"
-                        onClick={() => alert(`Exchange details: Arrange meetup at ${offer.receiverName}'s campus booth or dispatch via Campus Courier.`)}
-                        className="text-[#542747] underline hover:text-[#A94F2C]"
-                      >
-                        Arrange Campus Handover
-                      </button>
+                    <div className="pt-3 mt-2 border-t border-[#E9C7B7]/60 flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-700 font-semibold">
+                      <span>🔒 Both items reserved from public sale/swap during exchange.</span>
+                      <div className="flex items-center gap-2">
+                        {onArrangeDelivery && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onArrangeDelivery({
+                                referenceType: 'SWAP',
+                                referenceId: offer.offerNumber,
+                                itemTitle: `${offer.initiatorItemTitle} ↔ ${offer.receiverItemTitle}`,
+                                recipientName: offer.receiverName,
+                              })
+                            }
+                            className="px-3 py-1 rounded-lg bg-white border border-[#E9C7B7] text-[#542747] hover:bg-[#FFF5EB] font-bold flex items-center gap-1"
+                          >
+                            <Truck className="w-3 h-3 text-[#A94F2C]" />
+                            <span>Track / Dispatch</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleCompleteOffer(offer.id)}
+                          className="px-3 py-1 rounded-lg bg-[#542747] text-white hover:bg-[#A94F2C] font-bold flex items-center gap-1"
+                        >
+                          <CheckCircle2 className="w-3 h-3 text-[#E58B51]" />
+                          <span>Confirm Handover</span>
+                        </button>
+                      </div>
                     </div>
                   )}
 
