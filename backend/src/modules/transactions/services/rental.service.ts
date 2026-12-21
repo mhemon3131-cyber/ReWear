@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, NotFoundException, ConflictException } from '@nestjs/common';
 import { RentalBookingEntity } from '../entities/rental-booking.entity';
 import { CreateRentalBookingDto, ConfirmRentalReturnDto } from '../dto/rental-booking.dto';
+import { PostgresStateStore } from '../../../database/postgres-state.store';
 
 const DAY_MS = 1000 * 60 * 60 * 24;
 
@@ -19,6 +20,9 @@ function addDaysISO(base: Date, days: number): string {
 
 @Injectable()
 export class RentalService {
+  private loaded = false;
+  constructor(private readonly state?: PostgresStateStore) {}
+
   private bookings: RentalBookingEntity[] = (() => {
     const today = new Date();
     today.setUTCHours(0, 0, 0, 0);
@@ -88,6 +92,14 @@ export class RentalService {
     ];
   })();
 
+  private async ensureLoaded() {
+    if (this.loaded) return;
+    if (!this.state) { this.loaded = true; return; }
+    this.bookings = await this.state.load('rentals', this.bookings);
+    this.loaded = true;
+  }
+  private async persist() { if (this.state) await this.state.save('rentals', this.bookings); }
+
   private isBlockingStatus(status: RentalBookingEntity['status']): boolean {
     return status !== 'CANCELLED' && status !== 'COMPLETED';
   }
@@ -118,13 +130,14 @@ export class RentalService {
   }
 
   // 1. Check availability & calculate rental price + deposit + late fee rule
-  checkAvailability(
+  async checkAvailability(
     listingId: string,
     startDateStr: string,
     endDateStr: string,
     dailyRateInput?: number,
     securityDepositInput?: number,
   ) {
+    await this.ensureLoaded();
     const start = normalizeDate(startDateStr);
     const end = normalizeDate(endDateStr);
     const totalDays = this.calculateDaysInclusive(start, end);
@@ -166,7 +179,8 @@ export class RentalService {
   }
 
   // 2. Get blocked calendar ranges for a listing
-  getBlockedRanges(listingId: string) {
+  async getBlockedRanges(listingId: string) {
+    await this.ensureLoaded();
     return this.bookings
       .filter((b) => String(b.listingId) === String(listingId) && this.isBlockingStatus(b.status))
       .map((b) => ({
@@ -179,7 +193,8 @@ export class RentalService {
   }
 
   // 3. Create & confirm booking (transactional overlap prevention)
-  createBooking(dto: CreateRentalBookingDto): RentalBookingEntity {
+  async createBooking(dto: CreateRentalBookingDto): Promise<RentalBookingEntity> {
+    await this.ensureLoaded();
     const start = normalizeDate(dto.startDate);
     const end = normalizeDate(dto.endDate);
     const totalDays = this.calculateDaysInclusive(start, end);
@@ -236,11 +251,13 @@ export class RentalService {
     };
 
     this.bookings.unshift(booking);
+    await this.persist();
     return booking;
   }
 
   // 4. Get all bookings (optional filter by listingId / status / renterEmail)
-  getBookings(filters?: { listingId?: string; status?: string; renterEmail?: string }): RentalBookingEntity[] {
+  async getBookings(filters?: { listingId?: string; status?: string; renterEmail?: string }): Promise<RentalBookingEntity[]> {
+    await this.ensureLoaded();
     return this.bookings.filter((b) => {
       if (filters?.listingId && String(b.listingId) !== String(filters.listingId)) return false;
       if (filters?.status && b.status !== filters.status) return false;
@@ -249,26 +266,28 @@ export class RentalService {
     });
   }
 
-  getBookingById(id: string): RentalBookingEntity {
+  async getBookingById(id: string): Promise<RentalBookingEntity> {
+    await this.ensureLoaded();
     const found = this.bookings.find((b) => b.id === id || b.bookingNumber === id);
     if (!found) throw new NotFoundException(`Rental booking ${id} not found.`);
     return found;
   }
 
   // 5. Mark rental active (handed over to renter)
-  activateBooking(id: string): RentalBookingEntity {
-    const booking = this.getBookingById(id);
+  async activateBooking(id: string): Promise<RentalBookingEntity> {
+    const booking = await this.getBookingById(id);
     if (booking.status !== 'CONFIRMED') {
       throw new BadRequestException(`Only CONFIRMED bookings can be activated (current: ${booking.status}).`);
     }
     booking.status = 'ACTIVE_RENTAL';
     booking.updatedAt = new Date();
+    await this.persist();
     return booking;
   }
 
   // 6. Confirm return, calculate late fees, inspect condition, refund/deduct deposit
-  confirmReturn(id: string, dto: ConfirmRentalReturnDto): RentalBookingEntity {
-    const booking = this.getBookingById(id);
+  async confirmReturn(id: string, dto: ConfirmRentalReturnDto): Promise<RentalBookingEntity> {
+    const booking = await this.getBookingById(id);
     if (booking.status === 'COMPLETED' || booking.status === 'CANCELLED') {
       throw new BadRequestException(`Cannot confirm return for a ${booking.status} booking.`);
     }
@@ -302,13 +321,14 @@ export class RentalService {
         : 'Returned on time in good condition. Full deposit released.');
     booking.status = 'COMPLETED';
     booking.updatedAt = new Date();
+    await this.persist();
 
     return booking;
   }
 
   // 7. Cancel booking before activation
-  cancelBooking(id: string): RentalBookingEntity {
-    const booking = this.getBookingById(id);
+  async cancelBooking(id: string): Promise<RentalBookingEntity> {
+    const booking = await this.getBookingById(id);
     if (booking.status !== 'CONFIRMED') {
       throw new BadRequestException(`Only unstarted CONFIRMED bookings can be cancelled (current: ${booking.status}).`);
     }
@@ -316,6 +336,7 @@ export class RentalService {
     booking.depositStatus = 'REFUNDED';
     booking.depositRefundedAmount = booking.securityDeposit;
     booking.updatedAt = new Date();
+    await this.persist();
     return booking;
   }
 }

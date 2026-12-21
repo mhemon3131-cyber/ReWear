@@ -8,10 +8,12 @@ import { DiscoveryModule } from './modules/discovery/discovery.module';
 import { TransactionsModule } from './modules/transactions/transactions.module';
 import { SustainabilityModule } from './modules/sustainability/sustainability.module';
 import { AiModule } from './modules/ai/ai.module';
+import { DatabaseModule } from './database/database.module';
 
 @Module({
   imports: [
     Member4Module,
+    DatabaseModule,
     ConfigModule.forRoot({ isGlobal: true }),
     AuthModule,
     UsersModule,

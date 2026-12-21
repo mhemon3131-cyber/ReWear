@@ -3,9 +3,13 @@ import { CreateOrderDto } from '../dto/create-order.dto';
 import { ProcessStripePaymentDto } from '../dto/stripe-payment.dto';
 import { OrderEntity, OrderStatus, PaymentMethod } from '../entities/order.entity';
 import { PaymentEntity } from '../entities/payment.entity';
+import { PostgresStateStore } from '../../../database/postgres-state.store';
 
 @Injectable()
 export class CheckoutService {
+  private loaded = false;
+  constructor(private readonly state?: PostgresStateStore) {}
+
   private orders: OrderEntity[] = [
     {
       id: 'ord_sample_01',
@@ -40,8 +44,23 @@ export class CheckoutService {
 
   private payments: PaymentEntity[] = [];
 
+  private async ensureLoaded(): Promise<void> {
+    if (this.loaded) return;
+    if (!this.state) { this.loaded = true; return; }
+    this.orders = await this.state.load('orders', this.orders);
+    this.payments = await this.state.load('payments', this.payments);
+    this.loaded = true;
+  }
+
+  private async persist(): Promise<void> {
+    if (!this.state) return;
+    await this.state.save('orders', this.orders);
+    await this.state.save('payments', this.payments);
+  }
+
   // 1. Create Order with Calculation Breakdown
   async createOrder(dto: CreateOrderDto): Promise<OrderEntity> {
+    await this.ensureLoaded();
     const deliveryFee = dto.deliveryOption === 'CAMPUS_PICKUP' ? 0 : 60;
     const sustainableDiscount = 50; // Discount for choosing pre-owned circular clothing
     const totalAmount = Math.max(0, dto.itemPrice + deliveryFee - sustainableDiscount);
@@ -73,11 +92,13 @@ export class CheckoutService {
     };
 
     this.orders.unshift(newOrder);
+    await this.persist();
     return newOrder;
   }
 
   // 2. Process Stripe Payment Intent
   async processStripePayment(dto: ProcessStripePaymentDto): Promise<{ success: boolean; payment: PaymentEntity; order: OrderEntity }> {
+    await this.ensureLoaded();
     const order = this.orders.find((o) => o.id === dto.orderId || o.orderNumber === dto.orderId);
     if (!order) {
       throw new NotFoundException(`Order ${dto.orderId} not found.`);
@@ -109,6 +130,7 @@ export class CheckoutService {
     order.stripePaymentIntentId = stripePaymentIntentId;
     order.orderStatus = OrderStatus.CONFIRMED;
     order.updatedAt = new Date();
+    await this.persist();
 
     return {
       success: true,
@@ -119,6 +141,7 @@ export class CheckoutService {
 
   // 3. Cancellation Policy Enforcement
   async cancelOrder(orderId: string): Promise<{ success: boolean; message: string; order: OrderEntity }> {
+    await this.ensureLoaded();
     const order = this.orders.find((o) => o.id === orderId || o.orderNumber === orderId);
     if (!order) {
       throw new NotFoundException(`Order ${orderId} not found.`);
@@ -142,6 +165,7 @@ export class CheckoutService {
       order.paymentStatus = 'REFUNDED';
     }
     order.updatedAt = new Date();
+    await this.persist();
 
     return {
       success: true,
@@ -152,6 +176,7 @@ export class CheckoutService {
 
   // 4. Retrieve Transaction History
   async getOrderHistory(buyerEmail?: string): Promise<OrderEntity[]> {
+    await this.ensureLoaded();
     if (buyerEmail) {
       return this.orders.filter((o) => o.buyerEmail === buyerEmail);
     }
@@ -159,12 +184,14 @@ export class CheckoutService {
   }
 
   async getOrderById(orderId: string): Promise<OrderEntity> {
+    await this.ensureLoaded();
     const order = this.orders.find((o) => o.id === orderId || o.orderNumber === orderId);
     if (!order) throw new NotFoundException('Order not found');
     return order;
   }
 
   async getAllPayments(): Promise<PaymentEntity[]> {
+    await this.ensureLoaded();
     return this.payments;
   }
 }

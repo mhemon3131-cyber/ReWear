@@ -15,9 +15,22 @@ import {
   ComparableListingSummary,
   HistoricalPriceStats,
 } from './dto/price-advisor-request.dto';
+import { PostgresStateStore } from '../../database/postgres-state.store';
 
 @Injectable()
 export class ListingsService {
+  private loaded = false;
+  constructor(private readonly state?: PostgresStateStore) {}
+
+  private async ensureLoaded() {
+    if (this.loaded) return;
+    if (!this.state) { this.loaded = true; return; }
+    this.listings = await this.state.load('listings', this.listings);
+    this.loaded = true;
+  }
+
+  private async persist() { if (this.state) await this.state.save('listings', this.listings); }
+
   // In-memory persistent state for MVC demonstration
   private listings: ListingEntity[] = [
     {
@@ -595,6 +608,7 @@ export class ListingsService {
     category?: string;
     sellerId?: string;
   }): Promise<ListingEntity[]> {
+    await this.ensureLoaded();
     let result = [...this.listings];
 
     if (filters?.status) {
@@ -625,12 +639,14 @@ export class ListingsService {
   }
 
   async getListingById(id: string): Promise<ListingEntity> {
+    await this.ensureLoaded();
     const item = this.listings.find((l) => l.id === id);
     if (!item) {
       throw new NotFoundException(`Listing with ID '${id}' not found.`);
     }
     // Increment view counter for analytics
     item.analytics.views += 1;
+    await this.persist();
     return item;
   }
 
@@ -638,6 +654,7 @@ export class ListingsService {
     sellerId: string,
     statusFilter?: ListingStatus,
   ): Promise<ListingEntity[]> {
+    await this.ensureLoaded();
     let sellerItems = this.listings.filter((l) => l.sellerId === sellerId);
     if (statusFilter) {
       sellerItems = sellerItems.filter((l) => l.status === statusFilter);
@@ -646,6 +663,7 @@ export class ListingsService {
   }
 
   async createListing(dto: CreateListingDto): Promise<ListingEntity> {
+    await this.ensureLoaded();
     // Multi-Mode Validation
     if (!dto.modes || dto.modes.length === 0) {
       throw new BadRequestException('At least one transaction mode (buy, swap, or rent) must be enabled.');
@@ -743,10 +761,12 @@ export class ListingsService {
     };
 
     this.listings.unshift(newListing);
+    await this.persist();
     return newListing;
   }
 
   async updateListing(id: string, dto: Partial<CreateListingDto>): Promise<ListingEntity> {
+    await this.ensureLoaded();
     const item = await this.getListingById(id);
 
     if (dto.title) item.title = dto.title;
@@ -780,6 +800,7 @@ export class ListingsService {
     if (dto.images) item.images = dto.images;
 
     item.updatedAt = new Date();
+    await this.persist();
     return item;
   }
 
@@ -789,6 +810,7 @@ export class ListingsService {
     newStatus: ListingStatus,
     reason?: string,
   ): Promise<{ listing: ListingEntity; statusTransition: string }> {
+    await this.ensureLoaded();
     const item = await this.getListingById(id);
     const oldStatus = item.status;
 
@@ -803,6 +825,7 @@ export class ListingsService {
 
     item.status = newStatus;
     item.updatedAt = new Date();
+    await this.persist();
 
     return {
       listing: item,
@@ -811,11 +834,13 @@ export class ListingsService {
   }
 
   async deleteListing(id: string): Promise<{ success: boolean; message: string }> {
+    await this.ensureLoaded();
     const index = this.listings.findIndex((l) => l.id === id);
     if (index === -1) {
       throw new NotFoundException(`Listing with ID '${id}' not found.`);
     }
     this.listings.splice(index, 1);
+    await this.persist();
     return { success: true, message: `Listing '${id}' archived successfully.` };
   }
 
@@ -823,6 +848,7 @@ export class ListingsService {
   // FEATURE 5: Seller Performance Analytics
   // ==========================================
   async getSellerAnalytics(sellerId: string) {
+    await this.ensureLoaded();
     const sellerListings = this.listings.filter((l) => l.sellerId === sellerId);
 
     const activeListings = sellerListings.filter((l) => l.status === 'ACTIVE').length;

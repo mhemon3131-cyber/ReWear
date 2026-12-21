@@ -5,6 +5,7 @@ import {
   ShipmentStatus,
 } from '../entities/shipment.entity';
 import { AdvanceShipmentStatusDto, CreateShipmentDto } from '../dto/shipment.dto';
+import { PostgresStateStore } from '../../../database/postgres-state.store';
 
 const FORWARD_SEQUENCE: ShipmentStatus[] = [
   ShipmentStatus.PICKUP_REQUESTED,
@@ -22,6 +23,9 @@ const RETURN_SEQUENCE: ShipmentStatus[] = [
 
 @Injectable()
 export class TrackingService {
+  private loaded = false;
+  constructor(private readonly state?: PostgresStateStore) {}
+
   private shipments: ShipmentEntity[] = [
     {
       id: 'shp_seed_01',
@@ -121,6 +125,19 @@ export class TrackingService {
     },
   ];
 
+  private async ensureLoaded() {
+    if (this.loaded) return;
+    if (!this.state) { this.loaded = true; return; }
+    this.shipments = await this.state.load('shipments', this.shipments);
+    this.notifications = await this.state.load('shipment_notifications', this.notifications);
+    this.loaded = true;
+  }
+  private async persist() {
+    if (!this.state) return;
+    await this.state.save('shipments', this.shipments);
+    await this.state.save('shipment_notifications', this.notifications);
+  }
+
   private pushNotification(
     shipment: ShipmentEntity,
     message: string,
@@ -137,11 +154,13 @@ export class TrackingService {
     });
   }
 
-  getAllShipments(): ShipmentEntity[] {
+  async getAllShipments(): Promise<ShipmentEntity[]> {
+    await this.ensureLoaded();
     return this.shipments;
   }
 
-  getShipmentByIdOrTracking(key: string): ShipmentEntity {
+  async getShipmentByIdOrTracking(key: string): Promise<ShipmentEntity> {
+    await this.ensureLoaded();
     const clean = key.trim().toLowerCase();
     const found = this.shipments.find(
       (s) =>
@@ -154,7 +173,8 @@ export class TrackingService {
     return found;
   }
 
-  createShipment(dto: CreateShipmentDto): ShipmentEntity {
+  async createShipment(dto: CreateShipmentDto): Promise<ShipmentEntity> {
+    await this.ensureLoaded();
     const randomSuffix = Math.floor(1000 + Math.random() * 9000);
     const isReturn = dto.type === 'RENTAL_RETURN';
     const initialStatus = isReturn
@@ -202,11 +222,12 @@ export class TrackingService {
       `${isReturn ? 'Return pickup' : 'Pickup'} requested for "${shipment.itemTitle}" (${shipment.trackingNumber}).`,
       isReturn ? 'RETURN' : 'PICKUP',
     );
+    await this.persist();
     return shipment;
   }
 
-  advanceStatus(id: string, dto: AdvanceShipmentStatusDto): ShipmentEntity {
-    const shipment = this.getShipmentByIdOrTracking(id);
+  async advanceStatus(id: string, dto: AdvanceShipmentStatusDto): Promise<ShipmentEntity> {
+    const shipment = await this.getShipmentByIdOrTracking(id);
     const validStatuses = Object.values(ShipmentStatus);
     if (!validStatuses.includes(dto.status)) {
       throw new BadRequestException(`Invalid shipment status: ${dto.status}`);
@@ -238,12 +259,13 @@ export class TrackingService {
       `${shipment.trackingNumber} updated: ${dto.status.replace(/_/g, ' ')} at ${dto.location}.`,
       notifType,
     );
+    await this.persist();
     return shipment;
   }
 
   // Convenience action for the simulated courier stepper
-  stepNextStatus(id: string): ShipmentEntity {
-    const shipment = this.getShipmentByIdOrTracking(id);
+  async stepNextStatus(id: string): Promise<ShipmentEntity> {
+    const shipment = await this.getShipmentByIdOrTracking(id);
     const sequence = shipment.type === 'RENTAL_RETURN' ? RETURN_SEQUENCE : FORWARD_SEQUENCE;
     const idx = sequence.indexOf(shipment.status);
     if (idx === -1 || idx >= sequence.length - 1) {
@@ -264,8 +286,8 @@ export class TrackingService {
     });
   }
 
-  confirmDelivery(id: string): ShipmentEntity {
-    const shipment = this.getShipmentByIdOrTracking(id);
+  async confirmDelivery(id: string): Promise<ShipmentEntity> {
+    const shipment = await this.getShipmentByIdOrTracking(id);
     shipment.deliveryConfirmedByRecipient = true;
     const finalStatus =
       shipment.type === 'RENTAL_RETURN' ? ShipmentStatus.RETURN_RECEIVED : ShipmentStatus.DELIVERED;
@@ -284,15 +306,16 @@ export class TrackingService {
       `Delivery confirmed by recipient for ${shipment.trackingNumber} ("${shipment.itemTitle}").`,
       shipment.type === 'RENTAL_RETURN' ? 'RETURN' : 'DELIVERY',
     );
+    await this.persist();
     return shipment;
   }
 
-  initiateRentalReturn(id: string): ShipmentEntity {
-    const original = this.getShipmentByIdOrTracking(id);
+  async initiateRentalReturn(id: string): Promise<ShipmentEntity> {
+    const original = await this.getShipmentByIdOrTracking(id);
     if (original.referenceType !== 'RENTAL') {
       throw new BadRequestException('Return tracking legs can only be created for rental shipments.');
     }
-    const returnShipment = this.createShipment({
+    const returnShipment = await this.createShipment({
       referenceType: 'RENTAL',
       referenceId: original.referenceId,
       itemTitle: original.itemTitle,
@@ -305,17 +328,21 @@ export class TrackingService {
     });
     original.returnTrackingNumber = returnShipment.trackingNumber;
     original.updatedAt = new Date();
+    await this.persist();
     return returnShipment;
   }
 
-  getNotifications(): ShipmentNotification[] {
+  async getNotifications(): Promise<ShipmentNotification[]> {
+    await this.ensureLoaded();
     return this.notifications;
   }
 
-  markNotificationRead(notificationId: string): ShipmentNotification {
+  async markNotificationRead(notificationId: string): Promise<ShipmentNotification> {
+    await this.ensureLoaded();
     const found = this.notifications.find((n) => n.id === notificationId);
     if (!found) throw new NotFoundException(`Notification ${notificationId} not found.`);
     found.read = true;
+    await this.persist();
     return found;
   }
 }

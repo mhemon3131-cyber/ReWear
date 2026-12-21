@@ -44,6 +44,7 @@ ReWear uses an intentional sustainable luxury palette:
 ### Prerequisites
 - Node.js (v18+)
 - Git installed
+- PostgreSQL with a database named `rewear_db`
 
 ### 1. Frontend Setup (React.js)
 ```bash
@@ -57,10 +58,12 @@ Open [http://localhost:5173](http://localhost:5173) in your browser.
 ```bash
 cd backend
 npm install
-cp .env.example .env      # Windows PowerShell: copy .env.example .env
+cp .env.example .env      # Windows PowerShell: Copy-Item .env.example .env
+# Edit backend/.env and set DATABASE_URL to your PostgreSQL username/password.
+npm run db:migrate
 npm run start:dev
 ```
-The example settings keep lookbooks, wishlists and the personalized feed in memory, so they are lost when the backend restarts. To save them in PostgreSQL, set `M2_LOOKBOOK_STORAGE=postgres` and `DATABASE_URL` in `.env`, then run `node scripts/member2-migrate.js`.
+The shared migration creates the core schema and applies the transaction, discovery, and Member 4 schemas. Core services persist users, listings, orders, payments, swaps, rentals, shipments, and disputes in the `rewear_state` PostgreSQL table as namespace-scoped JSONB records; users and listings are also mirrored to relational tables. Member 2 lookbooks, wishlists, and feed data use their own PostgreSQL tables when `M2_LOOKBOOK_STORAGE=postgres`.
 
 Backend API will be accessible at [http://localhost:5001/api/v1](http://localhost:5001/api/v1).
 
