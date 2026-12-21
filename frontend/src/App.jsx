@@ -1,5 +1,5 @@
 import Member4Hub from './components/Member4Hub';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ShoppingBag,
   RefreshCw,
@@ -97,31 +97,20 @@ export default function App() {
   const [notice, setNotice] = useState(null);
   const [catalogVersion, setCatalogVersion] = useState(0);
   
-  // Auth Modal State
-  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  // Auth Modal State — start signed out and show Login screen first
+  const [isAuthOpen, setIsAuthOpen] = useState(true);
   const [authMode, setAuthMode] = useState('login'); // 'login' or 'signup'
   const [userRole, setUserRole] = useState('student'); // 'student', 'seller', 'swap_enthusiast'
-  const [currentUser, setCurrentUser] = useState({
-    name: 'Mehedi Hasan',
-    email: 'mhemon3131@gmail.com',
-    role: 'student',
-    swapCredits: 120,
-    universityBadge: 'Verified Student (.edu)',
-  });
+  const [currentUser, setCurrentUser] = useState(null);
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
-
-  // Get a signed token for the user who is signed in by default, so signed-in features work straight away.
-  useEffect(() => {
-    if (currentUser?.email && !authToken) {
-      requestAccessToken(currentUser.email, 'demo1234').then(setAuthToken);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const handleSignOut = () => {
     setCurrentUser(null);
     setAuthToken('');
+    setLoginEmail('');
+    setLoginPassword('');
+    setIsAuthOpen(true);
   };
 
   // Seller Studio & AI Copilot State
@@ -438,18 +427,21 @@ export default function App() {
   // The feed and wishlist hold backend listings; the checkout, swap and outfit windows use cards.
   const withCard = (open) => (listing) => { closeWishlist(); open(adaptBackendListing(listing)); };
 
-  // Handle Mock Login
+  // Handle Login / Sign Up
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
-    const email = loginEmail || "mhemon3131@gmail.com";
-    setAuthToken(await requestAccessToken(email, loginPassword || 'demo1234'));
+    const email = loginEmail.trim();
+    if (!email) return;
+    setAuthToken(await requestAccessToken(email, loginPassword));
+    const displayName = email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
     setCurrentUser({
-      name: loginEmail ? loginEmail.split('@')[0] : "Mehedi Hasan",
-      email: loginEmail || "mhemon3131@gmail.com",
+      name: displayName,
+      email,
       role: userRole,
-      swapCredits: 120,
-      universityBadge: "Verified Student (.edu)",
+      swapCredits: authMode === 'signup' ? 50 : 120,
+      universityBadge: email.includes('.edu') || email.includes('.ac.bd') ? 'Verified Student (.edu)' : 'ReWear Member',
     });
+    setLoginPassword('');
     setIsAuthOpen(false);
   };
 
@@ -725,7 +717,9 @@ export default function App() {
               <div className="flex items-center gap-2">
                 <div className="text-right hidden sm:block">
                   <div className="text-xs font-bold text-[#542747]">{currentUser.name}</div>
-                  <div className="text-[10px] text-[#A94F2C] font-semibold">Campus Member</div>
+                  <div className="text-[10px] text-[#A94F2C] font-semibold">
+                    {currentUser.role === 'seller' ? 'Seller / Curator' : 'Student / Buyer'}
+                  </div>
                 </div>
                 <button
                   onClick={handleSignOut}
@@ -1798,6 +1792,15 @@ export default function App() {
                   </button>
                 </>
               )}
+              <div className="mt-3 pt-3 border-t border-[#E9C7B7]/60">
+                <button
+                  type="button"
+                  onClick={() => setIsAuthOpen(false)}
+                  className="text-[11px] font-semibold text-[#38302F]/70 hover:text-[#542747] underline"
+                >
+                  Continue browsing as Guest
+                </button>
+              </div>
             </div>
 
           </div>
