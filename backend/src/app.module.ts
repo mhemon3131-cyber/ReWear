@@ -12,9 +12,9 @@ import { DatabaseModule } from './database/database.module';
 
 @Module({
   imports: [
-    Member4Module,
-    DatabaseModule,
     ConfigModule.forRoot({ isGlobal: true }),
+    DatabaseModule,
+    Member4Module,
     AuthModule,
     UsersModule,
     ListingsModule,       // Seller Copilot & Multi-Mode Inventory

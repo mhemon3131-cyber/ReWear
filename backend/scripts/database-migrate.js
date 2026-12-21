@@ -1,4 +1,7 @@
 // Apply all ReWear PostgreSQL schemas in order. Safe to run repeatedly.
+// Usage:
+//   npm run db:migrate
+//   npm run db:migrate -- --seed
 const fs = require('node:fs');
 const path = require('node:path');
 const { Client } = require('pg');
@@ -15,7 +18,8 @@ function readDotEnv() {
 }
 
 async function main() {
-  const url = process.env.DATABASE_URL || readDotEnv().DATABASE_URL;
+  const env = { ...readDotEnv(), ...process.env };
+  const url = env.DATABASE_URL || env.M2_DATABASE_URL;
   if (!url) throw new Error('Set DATABASE_URL in backend/.env before migrating.');
   const backend = path.resolve(__dirname, '..');
   const files = [
@@ -26,6 +30,9 @@ async function main() {
     'src/modules/discovery/sql/m2_003_lookbook_owner.sql',
     'src/modules/member4/001_member4.sql',
   ];
+  if (process.argv.includes('--seed')) {
+    files.push('src/modules/member4/002_member4_demo_seed.sql');
+  }
   const client = new Client({ connectionString: url, connectionTimeoutMillis: 5000 });
   try {
     await client.connect();

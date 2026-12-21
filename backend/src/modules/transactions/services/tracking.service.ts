@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, Optional } from '@nestjs/common';
 import {
   ShipmentEntity,
   ShipmentNotification,
@@ -6,6 +6,8 @@ import {
 } from '../entities/shipment.entity';
 import { AdvanceShipmentStatusDto, CreateShipmentDto } from '../dto/shipment.dto';
 import { PostgresStateStore } from '../../../database/postgres-state.store';
+import { CheckoutService } from './checkout.service';
+import { Member4Service } from '../../member4/member4.service';
 
 const FORWARD_SEQUENCE: ShipmentStatus[] = [
   ShipmentStatus.PICKUP_REQUESTED,
@@ -24,7 +26,11 @@ const RETURN_SEQUENCE: ShipmentStatus[] = [
 @Injectable()
 export class TrackingService {
   private loaded = false;
-  constructor(private readonly state?: PostgresStateStore) {}
+  constructor(
+    @Optional() private readonly state?: PostgresStateStore,
+    @Optional() private readonly checkoutService?: CheckoutService,
+    @Optional() private readonly member4Service?: Member4Service,
+  ) {}
 
   private shipments: ShipmentEntity[] = [
     {
@@ -307,6 +313,19 @@ export class TrackingService {
       shipment.type === 'RENTAL_RETURN' ? 'RETURN' : 'DELIVERY',
     );
     await this.persist();
+
+    // Cross-module PostgreSQL integration: mark order DELIVERED and record completed order in Member 4 Trust Center
+    if (shipment.referenceType === 'ORDER' && this.checkoutService) {
+      try {
+        const order = await this.checkoutService.markOrderDelivered(shipment.referenceId);
+        if (order && this.member4Service) {
+          await this.member4Service.recordCompletedOrder(order.orderNumber, order.buyerEmail, order.sellerId);
+        }
+      } catch {
+        // Non-blocking if Member 4 DB is not initialized in isolated unit tests
+      }
+    }
+
     return shipment;
   }
 

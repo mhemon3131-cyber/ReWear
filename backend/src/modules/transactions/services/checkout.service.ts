@@ -71,10 +71,10 @@ export class CheckoutService {
     const newOrder: OrderEntity = {
       id: `ord_${Date.now()}`,
       orderNumber,
-      buyerId: 'usr_mehedi',
+      buyerId: 'usr_' + (dto.buyerEmail || 'buyer').split('@')[0],
       buyerName: dto.buyerName,
       buyerEmail: dto.buyerEmail,
-      sellerId: 'usr_seller_01',
+      sellerId: 'usr_02',
       itemId: dto.itemId,
       itemTitle: dto.itemTitle,
       itemPrice: dto.itemPrice,
@@ -187,6 +187,18 @@ export class CheckoutService {
     await this.ensureLoaded();
     const order = this.orders.find((o) => o.id === orderId || o.orderNumber === orderId);
     if (!order) throw new NotFoundException('Order not found');
+    return order;
+  }
+
+  async markOrderDelivered(orderIdOrNumber: string): Promise<OrderEntity | null> {
+    await this.ensureLoaded();
+    const order = this.orders.find((o) => o.id === orderIdOrNumber || o.orderNumber === orderIdOrNumber);
+    if (!order) return null;
+    if (order.orderStatus !== OrderStatus.CANCELLED) {
+      order.orderStatus = OrderStatus.DELIVERED;
+      order.updatedAt = new Date();
+      await this.persist();
+    }
     return order;
   }
 
