@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 
 import SellerStudioModal from './components/SellerStudioModal';
+import ConditionInspectionModal from './components/ConditionInspectionModal';
 import CheckoutModal from './components/CheckoutModal';
 import SmartSwapStudioModal from './components/SmartSwapStudioModal';
 import OrderHistoryModal from './components/OrderHistoryModal';
@@ -110,6 +111,13 @@ export default function App() {
 
   // Seller Studio & AI Copilot State
   const [isSellerStudioOpen, setIsSellerStudioOpen] = useState(false);
+  const [sellerStudioTab, setSellerStudioTab] = useState('create');
+  const [inspectionItem, setInspectionItem] = useState(null);
+
+  const openSellerStudio = (tab = 'create') => {
+    setSellerStudioTab(tab);
+    setIsSellerStudioOpen(true);
+  };
 
   // Checkout & AI Swap Matchmaker State
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
@@ -184,6 +192,17 @@ export default function App() {
       verified: true,
       hasDefectDisclosure: true,
       defectNote: "No stains or tears; minor wear on lower inner cuff.",
+      brandTier: "Premium High-Street",
+      defects: [
+        {
+          id: "def_init_1",
+          type: "Fading",
+          severity: "Minor",
+          description: "Slight natural softening and micro-wear along lower inner sleeve cuff.",
+          photoUrl: "https://images.unsplash.com/photo-1544441893-675973e31985?auto=format&fit=crop&q=80&w=400",
+        },
+      ],
+      analytics: { views: 142, wishlistSaves: 24, inquiries: 7, swapOffers: 4, shares: 9 },
       likes: 24,
       isWishlisted: true,
     },
@@ -210,6 +229,9 @@ export default function App() {
       verified: true,
       hasDefectDisclosure: true,
       defectNote: "Flawless, unused gift with original university artisan tag.",
+      brandTier: "Heritage",
+      defects: [],
+      analytics: { views: 98, wishlistSaves: 38, inquiries: 12, swapOffers: 8, shares: 14 },
       likes: 38,
       isWishlisted: false,
     },
@@ -237,6 +259,17 @@ export default function App() {
       verified: true,
       hasDefectDisclosure: true,
       defectNote: "Slight natural fade on left knee; all seams reinforced.",
+      brandTier: "Premium High-Street",
+      defects: [
+        {
+          id: "def_init_3",
+          type: "Fading",
+          severity: "Noticeable",
+          description: "Natural fade patina on left knee pocket flap; seams fully reinforced.",
+          photoUrl: "https://images.unsplash.com/photo-1542272604-780c96856592?auto=format&fit=crop&q=80&w=400",
+        },
+      ],
+      analytics: { views: 86, wishlistSaves: 19, inquiries: 5, swapOffers: 3, shares: 4 },
       likes: 19,
       isWishlisted: false,
     },
@@ -264,6 +297,9 @@ export default function App() {
       verified: false,
       hasDefectDisclosure: true,
       defectNote: "Dry-cleaned twice; zero pilling or loose threads.",
+      brandTier: "Fast Fashion",
+      defects: [],
+      analytics: { views: 110, wishlistSaves: 42, inquiries: 9, swapOffers: 6, shares: 11 },
       likes: 42,
       isWishlisted: true,
     }
@@ -292,11 +328,14 @@ export default function App() {
       waterSaved: 2500,
       carbonSaved: 3.0,
       image: newListing.image || (newListing.images && newListing.images[0]) || "https://images.unsplash.com/photo-1544441893-675973e31985?auto=format&fit=crop&q=80&w=600",
-      seller: currentUser ? currentUser.name : "Student Seller",
-      sellerId: "usr_me",
+      seller: newListing.sellerName || (currentUser ? currentUser.name : "Student Seller"),
+      sellerId: newListing.sellerId || currentUser?.email || "usr_02",
+      brandTier: newListing.brandTier || "Premium High-Street",
       verified: true,
-      hasDefectDisclosure: !!newListing.defectDisclosure,
+      hasDefectDisclosure: Boolean(newListing.defectDisclosure || newListing.defects?.length),
       defectNote: newListing.defectDisclosure || "Verified clean by seller.",
+      defects: Array.isArray(newListing.defects) ? newListing.defects : [],
+      analytics: newListing.analytics || { views: 1, wishlistSaves: 0, inquiries: 0, swapOffers: 0, shares: 0 },
       likes: 0,
       isWishlisted: false,
     };
@@ -890,13 +929,30 @@ export default function App() {
                     <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                     <span>Auto-generates tags: #Vintage #Corduroy #Unisex</span>
                   </div>
-                  <button
-                    onClick={() => setIsSellerStudioOpen(true)}
-                    className="mt-2 px-4 py-2.5 bg-[#A94F2C] hover:bg-[#8c3e20] text-white rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-xs"
-                  >
-                    <Sparkles className="w-4 h-4 text-[#FFF5EB]" />
-                    <span>Open AI Listing Studio & Inventory Manager</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => openSellerStudio('create')}
+                      className="px-4 py-2.5 bg-[#A94F2C] hover:bg-[#8c3e20] text-white rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-xs"
+                    >
+                      <Sparkles className="w-4 h-4 text-[#FFF5EB]" />
+                      <span>Open Seller Studio</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openSellerStudio('advisor')}
+                      className="px-3.5 py-2.5 bg-white hover:bg-[#E9C7B7]/40 text-[#542747] border border-[#E9C7B7] rounded-xl text-xs font-bold transition-all"
+                    >
+                      Price Advisor
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openSellerStudio('analytics')}
+                      className="px-3.5 py-2.5 bg-white hover:bg-[#E9C7B7]/40 text-[#542747] border border-[#E9C7B7] rounded-xl text-xs font-bold transition-all"
+                    >
+                      Seller Analytics
+                    </button>
+                  </div>
                 </div>
                 <div className="bg-white p-4 rounded-xl border border-[#E9C7B7] shadow-sm">
                   <div className="text-xs font-bold text-[#542747] mb-2">Simulated Copilot Output:</div>
@@ -1092,10 +1148,26 @@ export default function App() {
                   </p>
                 </div>
 
-                {/* Defect Disclosure Teaser */}
-                <div className="bg-[#FFF5EB] p-2 rounded-lg border border-[#E9C7B7]/60 text-[11px] text-[#38302F]/80">
-                  <span className="font-bold text-[#A94F2C]">Disclosure: </span>
-                  {item.defectNote}
+                {/* Defect Disclosure Teaser + Buyer Inspection Trigger */}
+                <div className="bg-[#FFF5EB] p-2.5 rounded-lg border border-[#E9C7B7]/60 text-[11px] text-[#38302F]/80 space-y-1.5">
+                  <div>
+                    <span className="font-bold text-[#A94F2C]">Disclosure: </span>
+                    {item.defectNote}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <span className="text-[10px] font-semibold text-[#38302F]/60">
+                      {Array.isArray(item.defects) && item.defects.length > 0
+                        ? `${item.defects.length} defect${item.defects.length > 1 ? 's' : ''} logged`
+                        : 'No defects logged'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setInspectionItem(item)}
+                      className="text-[10px] font-extrabold text-[#542747] hover:text-[#A94F2C] underline underline-offset-2"
+                    >
+                      Inspect Condition
+                    </button>
+                  </div>
                 </div>
 
                 {/* Pricing / Mode Badges */}
@@ -1416,7 +1488,7 @@ export default function App() {
         currentUser={currentUser}
       />
 
-      {/* 11. SELLER STUDIO & AI COPILOT / INVENTORY MODAL */}
+      {/* 11. SELLER STUDIO & AI COPILOT / INVENTORY / PRICE ADVISOR / ANALYTICS MODAL */}
       <SellerStudioModal
         isOpen={isSellerStudioOpen}
         onClose={() => setIsSellerStudioOpen(false)}
@@ -1425,6 +1497,17 @@ export default function App() {
         onListingCreated={handleListingCreated}
         onListingUpdated={handleListingUpdated}
         onListingDeleted={handleListingDeleted}
+        initialTab={sellerStudioTab}
+      />
+
+      {/* 11b. BUYER CONDITION & DEFECT INSPECTION MODAL */}
+      <ConditionInspectionModal
+        isOpen={Boolean(inspectionItem)}
+        onClose={() => setInspectionItem(null)}
+        item={inspectionItem}
+        onBuy={(target) => handleOpenCheckout(target)}
+        onSwap={(target) => handleOpenSwapStudio(target)}
+        onRent={(target) => handleOpenRental(target)}
       />
 
       {/* 12. AUTHENTICATION & LOGIN MODAL */}
